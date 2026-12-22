@@ -104,8 +104,8 @@ def wyoming_transcribe(uri: str, pcm: bytes, rate: int, width: int,
             _async_transcribe(uri, pcm, rate, width, channels, lang, chunk_size))
     except Exception as e:  # noqa: BLE001 - the docstring above is the contract
         # Every failure degrades to None on purpose: a dead or slow ASR
-        # server must not raise into the hub's handler, where it would end
-        # the satellite's connection instead of one transcript.
+        # server must not raise into the hivemind-core handler, where it would
+        # end the satellite's connection instead of one transcript.
         LOG.error(f"Wyoming ASR request to {uri} failed: {e}")
         return None
 
@@ -123,6 +123,6 @@ def wyoming_synthesize(uri: str, text: str, voice: str | None = None
         return asyncio.run(_async_synthesize(uri, text, voice))
     except Exception as e:  # noqa: BLE001 - the docstring above is the contract
         # As above: a dead TTS server returns no audio, and the caller sends
-        # the satellite a synth error. It never raises into the hub.
+        # the satellite a synth error. It never raises into hivemind-core.
         LOG.error(f"Wyoming TTS request to {uri} failed: {e}")
         return None
