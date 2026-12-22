@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.3a2](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/tree/0.1.3a2) (2026-12-22)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/compare/0.1.3a1...0.1.3a2)
+
+**Merged pull requests:**
+
+- chore: clear the ruff findings on dev \(no behaviour change\) [\#8](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/pull/8) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.1.3a1](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/tree/0.1.3a1) (2026-11-13)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/compare/0.1.2a1...0.1.3a1)
