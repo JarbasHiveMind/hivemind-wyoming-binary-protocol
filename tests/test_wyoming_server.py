@@ -142,10 +142,42 @@ def test_requests_work_from_the_event_loop_of_the_transport(node):
 def test_a_silent_server_does_not_hold_the_transport(node, monkeypatch):
     monkeypatch.setattr(Handler, "behaviour", "hang")
     start = time.monotonic()
-    node.handle_stt_handle_request(SPEECH, 16000, 2, "pt-pt", node.client)
+    node.handle_stt_transcribe_request(SPEECH, 16000, 2, "pt-pt", node.client)
     assert time.monotonic() - start < 0.5
     wait_for(lambda: node.client.sent)
+    assert node.client.sent[0].payload.data["transcriptions"] == []
+
+
+def test_an_utterance_reaches_the_agent_before_the_next_message(node, monkeypatch):
+    """HIVEMIND-BRIDGE-1 §6: the transport reads the next message after this call."""
+    transcribe = node.transcribe
+    monkeypatch.setattr(node, "transcribe", lambda *args: time.sleep(0.3) or transcribe(*args))
+
+    async def transport():
+        node.handle_stt_handle_request(SPEECH, 16000, 2, "pt-pt", node.client)
+
+    asyncio.run(transport())
+    ((message, client),) = [c.args for c in node.hm_protocol.handle_inject_agent_msg.call_args_list]
+    assert message.data["utterances"] == ["audio 3200"]
+    assert client is node.client
+
+
+def test_the_transport_waits_no_longer_than_the_timeout(node, monkeypatch):
+    monkeypatch.setattr(Handler, "behaviour", "hang")
+    start = time.monotonic()
+    node.handle_stt_handle_request(SPEECH, 16000, 2, "pt-pt", node.client)
+    assert time.monotonic() - start < 5
     assert bus_types(node.client) == ["recognizer_loop:speech.recognition.unknown"]
+
+
+def test_the_transport_does_not_wait_for_a_satellite_that_left(node, monkeypatch):
+    monkeypatch.setattr(Handler, "behaviour", "hang")
+    monkeypatch.setattr(node, "timeout", 30)
+    node.handle_stt_transcribe_request(SPEECH, 16000, 2, "pt-pt", node.client)
+    threading.Timer(0.5, node.callbacks.on_disconnect, [node.client]).start()
+    start = time.monotonic()
+    node.handle_stt_handle_request(SPEECH, 16000, 2, "pt-pt", node.client)
+    assert time.monotonic() - start < 5
 
 
 def test_a_slow_satellite_does_not_delay_another(node, monkeypatch):
@@ -170,7 +202,7 @@ def test_requests_of_one_satellite_keep_their_order(node):
 def test_a_full_queue_refuses_the_request(node, monkeypatch):
     monkeypatch.setattr(Handler, "behaviour", "hang")
     for _ in range(12):
-        node.handle_stt_handle_request(SPEECH, 16000, 2, "pt-pt", node.client)
+        node.handle_stt_transcribe_request(SPEECH, 16000, 2, "pt-pt", node.client)
     # one runs and eight wait
     assert len(node.client.sent) in (3, 4)
 
@@ -178,7 +210,7 @@ def test_a_full_queue_refuses_the_request(node, monkeypatch):
 def test_a_disconnect_drops_the_waiting_requests(node, monkeypatch):
     monkeypatch.setattr(Handler, "behaviour", "hang")
     for _ in range(3):
-        node.handle_stt_handle_request(SPEECH, 16000, 2, "pt-pt", node.client)
+        node.handle_stt_transcribe_request(SPEECH, 16000, 2, "pt-pt", node.client)
     wait_for(lambda: Handler.requests)
     node.callbacks.on_disconnect(node.client)
     time.sleep(3)

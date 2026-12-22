@@ -145,7 +145,7 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
 
     hivemind-core calls the handlers on the event loop that serves every
     satellite, so a request to a Wyoming server runs on a thread of the
-    satellite that needs it.
+    satellite that needs it. Only an utterance for the agent makes them wait.
     """
     config: dict[str, Any] = field(default_factory=dict)
     hm_protocol: Any | None = None
@@ -221,26 +221,36 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
             worker.stop()
 
     def _submit(self, peer: str | None, request: Callable[[], T],
-                reply: Callable[[T | None], None]) -> None:
+                reply: Callable[[T | None], None], wait: bool = False) -> None:
         """Run ``request`` on the thread of ``peer`` and give its result to ``reply``.
 
         ``reply`` gets None at once when too many requests of the peer wait.
+        With ``wait``, the call returns after ``reply``.
         """
         with self.workers_lock:
             worker = self.workers.get(peer)
             if worker is None:
                 worker = self.workers[peer] = _Worker()
 
+        done = threading.Event()
+
         def job() -> None:
-            result = request()
-            if not worker.stopped:  # else the peer left during the request
-                reply(result)
+            try:
+                result = request()
+                if not worker.stopped:  # else the peer left during the request
+                    reply(result)
+            finally:
+                done.set()
 
         try:
             worker.jobs.put_nowait(job)
         except Full:
             LOG.error(f"Too many Wyoming requests wait for {peer}, dropping one")
             reply(None)
+            return
+        # a stopped worker does not run the jobs that wait
+        while wait and not worker.stopped and not done.wait(0.5):
+            pass
 
     def _source_client(self, message: Message) -> "HiveMindClientConnection | None":
         """The satellite that sent ``message``, or None when it is not connected."""
@@ -339,7 +349,8 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
                                     buf.sample_width, client.sess.lang, client)
 
     def _transcribe_and_inject(self, pcm: bytes, sample_rate: int, sample_width: int,
-                               lang: str, client: "HiveMindClientConnection") -> None:
+                               lang: str, client: "HiveMindClientConnection",
+                               wait: bool = False) -> None:
         """Inject the transcript as an utterance, or tell the satellite that there is none."""
         def reply(text: str | None) -> None:
             if text:
@@ -353,7 +364,7 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
                     payload=Message("recognizer_loop:speech.recognition.unknown")))
 
         self._submit(client.peer,
-                     lambda: self.transcribe(pcm, sample_rate, sample_width, lang), reply)
+                     lambda: self.transcribe(pcm, sample_rate, sample_width, lang), reply, wait)
 
     def _reject_audio_format(self, sample_rate: int, sample_width: int,
                              client: "HiveMindClientConnection") -> None:
@@ -391,13 +402,17 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
     def handle_stt_handle_request(self, bin_data: bytes, sample_rate: int,
                                   sample_width: int, lang: str,
                                   client: "HiveMindClientConnection") -> None:
-        """Transcribe one payload and inject the utterance into the agent."""
+        """Transcribe one payload and inject the utterance into the agent.
+
+        The transport waits here, so that no later message of the peer reaches
+        the agent before the utterance (HIVEMIND-BRIDGE-1 §6).
+        """
         LOG.debug(f"Received binary STT input: {len(bin_data)} bytes")
         if not _is_supported_audio_format(sample_rate, sample_width):
             self._reject_audio_format(sample_rate, sample_width, client)
             return
         self._transcribe_and_inject(bin_data, sample_rate, sample_width,
-                                    lang or client.sess.lang, client)
+                                    lang or client.sess.lang, client, wait=True)
 
     # ── base64 STT/TTS over the OVOS bus ──────────────────────────────────
     def transcribe_b64_audio(self, message: Message) -> list[tuple[str, float]]:
