@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.4a1](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/tree/0.1.4a1) (2026-12-22)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/compare/0.1.3a2...0.1.4a1)
+
+**Merged pull requests:**
+
+- fix: run speech requests off the transport, with a time limit [\#13](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/pull/13) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.1.3a2](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/tree/0.1.3a2) (2026-12-22)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/compare/0.1.3a1...0.1.3a2)
