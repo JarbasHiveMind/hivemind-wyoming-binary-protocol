@@ -2,9 +2,9 @@
 
 Binary audio plugin for [hivemind-core](https://github.com/JarbasHiveMind/HiveMind-core) whose speech-to-text and text-to-speech run on [Wyoming](https://github.com/rhasspy/wyoming) servers — the protocol Home Assistant voice uses.
 
-A lightweight HiveMind satellite streams raw microphone audio to the hub. The hub relays that audio to a Wyoming ASR server for transcription, hands the transcript to the agent, and synthesizes the spoken reply through a Wyoming TTS server. The satellite runs no speech models.
+A lightweight HiveMind satellite streams raw microphone audio to the HiveMind server. The server relays that audio to a Wyoming ASR server for transcription, hands the transcript to the agent, and synthesizes the spoken reply through a Wyoming TTS server. The satellite runs no speech models.
 
-This is a drop-in alternative to [hivemind-audio-binary-protocol](https://github.com/JarbasHiveMind/hivemind-audio-binary-protocol): the same `hivemind.binary.protocol` contract and the same satellite-facing message shapes, with the OVOS STT and TTS plugins swapped for Wyoming servers. It shows the HiveMind audio and agent layers are not tied to OVOS, and it lets a Home Assistant user point a HiveMind hub straight at the `wyoming-faster-whisper` and `wyoming-piper` servers they already run.
+This is a drop-in alternative to [hivemind-audio-binary-protocol](https://github.com/JarbasHiveMind/hivemind-audio-binary-protocol): the same `hivemind.binary.protocol` contract and the same satellite-facing message shapes, with the OVOS STT and TTS plugins swapped for Wyoming servers. It shows the HiveMind audio and agent layers are not tied to OVOS, and it lets a Home Assistant user point a HiveMind server straight at the `wyoming-faster-whisper` and `wyoming-piper` servers they already run.
 
 ## Requirements
 
@@ -43,13 +43,13 @@ Add the `binary_protocol` block to `~/.config/hivemind-core/server.json`:
 }
 ```
 
-Start the hub:
+Start the server:
 
 ```bash
 hivemind-core listen
 ```
 
-Point a [mic satellite](https://github.com/JarbasHiveMind/hivemind-mic-satellite) at it. The satellite streams audio; the hub transcribes it on faster-whisper, the agent answers, and Piper speaks the reply back down to the satellite.
+Point a [mic satellite](https://github.com/JarbasHiveMind/hivemind-mic-satellite) at it. The satellite streams audio; the server transcribes it on faster-whisper, the agent answers, and Piper speaks the reply back down to the satellite.
 
 ## Pointing at existing Home Assistant Wyoming add-ons
 
@@ -74,19 +74,17 @@ If Home Assistant already runs the Wyoming Protocol add-ons, use their host and 
 | `tts_uri` | — | Wyoming TTS server, e.g. `tcp://host:10200`. |
 | `tts_host` / `tts_port` | — / `10200` | Alternative to `tts_uri`. |
 | `tts_voice` | server default | Voice name passed to the TTS server (e.g. `en_US-lessac-medium`). |
-| `sample_rate` | `16000` | Sample rate sent to the ASR server. |
-| `sample_width` | `2` | Sample width in bytes (16-bit PCM). |
-| `channels` | `1` | Channel count (mono). |
+| `timeout` | `60` | Seconds that one request to a Wyoming server can take. |
 
 Incoming stream metadata is honored: a payload states its own sample rate and width, and a format this node cannot process is rejected rather than misread.
 
 ## Audio streaming modes
 
-| Mode | Satellite sends | Hub returns | Use case |
+| Mode | Satellite sends | Server returns | Use case |
 |---|---|---|---|
-| Microphone stream | Raw PCM audio chunks | `recognizer_loop:utterance` on the agent bus | Mic satellite. The hub segments, transcribes, and handles the utterance. |
+| Microphone stream | Raw PCM audio chunks | `recognizer_loop:utterance` on the agent bus | Mic satellite. The server segments, transcribes, and handles the utterance. |
 | STT transcription | Raw PCM audio | `recognizer_loop:transcribe.response` | The satellite wants a transcript without triggering the agent. |
-| STT handle | Raw PCM audio | Injects `recognizer_loop:utterance` | The satellite wants the hub to act on the utterance. |
+| STT handle | Raw PCM audio | Injects `recognizer_loop:utterance` | The satellite wants the server to act on the utterance. |
 | TTS reply | `speak:synth` / `speak:b64_audio` | WAV binary frame / base64 WAV | The agent speaks back to the satellite. |
 
 ### Utterance segmentation
@@ -95,7 +93,7 @@ The microphone stream carries no explicit turn boundaries, and this plugin runs 
 
 ## Related projects
 
-- [JarbasHiveMind/HiveMind-core](https://github.com/JarbasHiveMind/HiveMind-core) — the hub this plugin extends
+- [JarbasHiveMind/HiveMind-core](https://github.com/JarbasHiveMind/HiveMind-core) — the server this plugin extends
 - [JarbasHiveMind/hivemind-plugin-manager](https://github.com/JarbasHiveMind/hivemind-plugin-manager) — loads this plugin by entry-point
 - [JarbasHiveMind/hivemind-audio-binary-protocol](https://github.com/JarbasHiveMind/hivemind-audio-binary-protocol) — the OVOS-backed sibling this mirrors
 - [JarbasHiveMind/hivemind-mic-satellite](https://github.com/JarbasHiveMind/hivemind-mic-satellite) — reference satellite client

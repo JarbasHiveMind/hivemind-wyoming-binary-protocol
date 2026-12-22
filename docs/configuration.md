@@ -10,10 +10,7 @@ The plugin is configured under the `binary_protocol` key in
     "hivemind-wyoming-binary-protocol-plugin": {
       "asr_uri": "tcp://127.0.0.1:10300",
       "tts_uri": "tcp://127.0.0.1:10200",
-      "tts_voice": "en_US-lessac-medium",
-      "sample_rate": 16000,
-      "sample_width": 2,
-      "channels": 1
+      "tts_voice": "en_US-lessac-medium"
     }
   }
 }
@@ -29,10 +26,8 @@ The plugin is configured under the `binary_protocol` key in
 | `tts_uri` | — | Wyoming TTS server URI, e.g. `tcp://host:10200`. |
 | `tts_host` | — | TTS host, used when `tts_uri` is absent. |
 | `tts_port` | `10200` | TTS port, paired with `tts_host`. |
-| `tts_voice` | server default | Voice name passed to the TTS server. |
-| `sample_rate` | `16000` | Sample rate sent to the ASR server. |
-| `sample_width` | `2` | Sample width in bytes (16-bit PCM). |
-| `channels` | `1` | Channel count (mono). |
+| `tts_voice` | — | Voice name passed to the TTS server. |
+| `timeout` | `60` | Seconds that one request to a Wyoming server can take. |
 
 Give each server either a full `*_uri` or a `*_host` (the port then defaults to
 the standard Wyoming port). A URI takes precedence over host and port. With no
@@ -43,14 +38,13 @@ text-to-speech is disabled and logged.
 
 `tts_voice` is passed straight to the Wyoming TTS server as the voice name. For
 `wyoming-piper` this is a Piper voice such as `en_US-lessac-medium` or
-`en_GB-alba-medium`. Omit it to use the server's own default voice.
+`en_GB-alba-medium`. Omit it to let the server choose the voice:
+the request then carries the language of the reply.
 
 ## Format
 
-The default stream format is mono signed 16-bit PCM at 16 kHz. A payload states
-its own sample rate and width; one this node cannot process is rejected rather
-than misread. Set `sample_rate` / `sample_width` / `channels` only if your
-satellites stream a different format and your ASR server accepts it.
+The stream format is mono signed 16-bit PCM at 16 kHz. A binary payload states
+its own sample rate and width; another format is rejected rather than misread.
 
 ---
 [← Audio flow](audio_flow.md) · [Home](../README.md) · [Operations →](operations.md)

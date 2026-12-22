@@ -3,7 +3,7 @@
 ## Running the Wyoming servers
 
 The plugin needs a Wyoming ASR server and a Wyoming TTS server. A Home Assistant
-user already runs these as the Wyoming Protocol add-ons and can point the hub
+user already runs these as the Wyoming Protocol add-ons and can point the server
 straight at them. To run them standalone, the repo ships a compose stack:
 
 ```bash
@@ -34,16 +34,16 @@ Any HiveMind satellite that streams RAW_AUDIO works, for example
 
 ```bash
 pip install hivemind-mic-satellite
-hivemind-mic-satellite --host ws://hub-address:5678 \
+hivemind-mic-satellite --host ws://server-address:5678 \
                        --key your-api-key \
                        --name my-satellite
 ```
 
 The satellite captures audio and, ideally, does client-side voice detection so it
 can end each turn with `recognizer_loop:record_end`. All transcription and
-synthesis happen on the hub's Wyoming servers.
+synthesis happen on the Wyoming servers.
 
-Provision the satellite's key on the hub and make sure its `allowed_types`
+Provision the satellite's key on the server and make sure its `allowed_types`
 whitelist includes `recognizer_loop:utterance` and the audio message types it
 sends:
 
