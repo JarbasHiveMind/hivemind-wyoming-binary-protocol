@@ -128,8 +128,9 @@ There is one exception. When a satellite sends an utterance for the agent as one
 binary payload (`STT_AUDIO_HANDLE`), the transport waits until the utterance is on
 the agent bus. Messages from one satellite must reach the bus in the order received
 (HIVEMIND-BRIDGE-1 §6), so a stop cannot overtake the speech before it. The other
-satellites wait during this time, for at most `timeout` seconds per request of that
-satellite. Speech in a microphone stream does not have this guarantee.
+satellites wait during this time. The wait includes the earlier requests of that
+satellite, at most eight, and each one can take `timeout` seconds. Set a short
+`timeout` when one server has many satellites. Speech in a microphone stream does not have this guarantee.
 
 An `Error` event, a connection failure, a request longer than `timeout` or a missing
 Transcript gives a logged error and an "unknown" result. At most eight requests of

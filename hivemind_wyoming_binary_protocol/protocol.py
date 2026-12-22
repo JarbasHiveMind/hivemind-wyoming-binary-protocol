@@ -224,7 +224,8 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
                 reply: Callable[[T | None], None], wait: bool = False) -> None:
         """Run ``request`` on the thread of ``peer`` and give its result to ``reply``.
 
-        ``reply`` gets None at once when too many requests of the peer wait.
+        ``reply`` gets None when the request raises, and at once when too many
+        requests of the peer wait.
         With ``wait``, the call returns after ``reply``.
         """
         with self.workers_lock:
@@ -236,7 +237,11 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
 
         def job() -> None:
             try:
-                result = request()
+                try:
+                    result = request()
+                except Exception:  # noqa: BLE001 - the satellite waits for an answer
+                    LOG.exception(f"Wyoming request of {peer} failed")
+                    result = None
                 if not worker.stopped:  # else the peer left during the request
                     reply(result)
             finally:
@@ -263,7 +268,7 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
     # ── Wyoming backends ──────────────────────────────────────────────────
     def transcribe(self, pcm: bytes, sample_rate: int, sample_width: int,
                    lang: str | None) -> str | None:
-        """Transcribe raw PCM via the Wyoming ASR server. None on failure.
+        """Transcribe raw PCM via the Wyoming ASR server. None on failure or without words.
 
         Every audio path uses this method, so it is the one place that refuses
         a container.
@@ -282,8 +287,9 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
                 f"with the rate and the width in the tag metadata or the "
                 f"message.")
             return None
-        return wyoming_transcribe(self.asr_uri, pcm, sample_rate, sample_width,
+        text = wyoming_transcribe(self.asr_uri, pcm, sample_rate, sample_width,
                                   SAMPLE_CHANNELS, lang, timeout=self.timeout)
+        return (text or "").strip(" '\"\n") or None
 
     def synthesize(self, utterance: str, lang: str | None = None) -> bytes | None:
         """Synthesize ``utterance`` via the Wyoming TTS server as WAV bytes."""
@@ -355,7 +361,7 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
         def reply(text: str | None) -> None:
             if text:
                 m = Message("recognizer_loop:utterance",
-                            {"utterances": [text.strip(" '\"")], "lang": lang})
+                            {"utterances": [text], "lang": lang})
                 self.hm_protocol.handle_inject_agent_msg(m, client)
             else:
                 LOG.info(f"No transcript for client: {client.peer}")
@@ -391,7 +397,7 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
         lang = lang or client.sess.lang
 
         def reply(text: str | None) -> None:
-            transcriptions = [(text.strip(" '\""), 1.0)] if text else []
+            transcriptions = [(text, 1.0)] if text else []
             m = Message("recognizer_loop:transcribe.response",
                         {"transcriptions": transcriptions, "lang": lang})
             client.send(HiveMessage(HiveMessageType.BUS, payload=m))
@@ -427,7 +433,7 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
         sample_width = message.data.get("sample_width", SAMPLE_WIDTH)
         pcm = pybase64.b64decode(b64audio)
         text = self.transcribe(pcm, sample_rate, sample_width, lang)
-        return [(text.strip(" '\""), 1.0)] if text else []
+        return [(text, 1.0)] if text else []
 
     def get_b64_tts(self, message: Message) -> str | None:
         wav = self.synthesize(message.data["utterance"], get_message_lang(message))
