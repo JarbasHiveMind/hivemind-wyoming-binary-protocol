@@ -25,7 +25,7 @@ the `HiveMindBinaryPayloadType` tag. The speech backend is a pair of
 ## Microphone stream
 
 ```
-satellite mic → RAW_AUDIO frames → hub
+satellite mic → RAW_AUDIO frames → hivemind-core
                                      │
                                      └─ per-peer buffer + silence segmentation
                                            │
@@ -41,8 +41,9 @@ A raw microphone stream carries no turn boundaries, and this plugin runs no OVOS
 listener and no VAD model. Frames are accumulated per peer and segmented by
 amplitude: the mean absolute amplitude of each frame is compared with a silence
 threshold; once speech is seen, a run of trailing silence (`SILENCE_FLUSH_MS`,
-about 800 ms) ends the utterance and the buffer is sent to the ASR server. A
-30-second cap force-flushes a runaway stream. A satellite that runs its own voice
+about 800 ms) ends the utterance and the buffer is sent to the ASR server. Speech
+longer than 30 seconds is sent in parts. Silence before the speech is not sent,
+except its last second. A satellite that runs its own voice
 detection can send `recognizer_loop:record_end` to flush immediately, which gives
 a precise cut without waiting for the silence timer.
 
@@ -58,8 +59,7 @@ There is no resampling: a frame whose stated sample rate or width this node
 cannot process is rejected with a `recognizer_loop:speech.recognition.unknown`
 message carrying `{"error": "unsupported_audio_format", ...}`, not misread into a
 wrong transcript. For a continuous stream the refusal is sent once per peer, not
-once per chunk. Configure the satellite to match, or set `sample_rate` /
-`sample_width` to the format your stream uses.
+once per chunk. Configure the satellite to match.
 
 ### The base64 audio field
 
@@ -113,7 +113,7 @@ open AsyncClient.from_uri(asr_uri)
 
 ```
 open AsyncClient.from_uri(tts_uri)
-  → Synthesize(text, voice)
+  → Synthesize(text, voice name or language)
   ← AudioStart(rate, width, channels)
   ← AudioChunk(audio=...)   × N   (concatenated)
   ← AudioStop()
@@ -121,10 +121,20 @@ open AsyncClient.from_uri(tts_uri)
 
 The concatenated PCM is wrapped in a WAV (RIFF) container before it is returned
 to the satellite, so the satellite receives the same audio shape the OVOS-backed
-sibling sends. Both exchanges run in short-lived connections wrapped in
-`asyncio.run`, so the synchronous HiveMind dispatch path stays synchronous. A
-connection failure or a missing Transcript degrades to a logged error and an
-"unknown" result — a dead server never crashes the hub.
+sibling sends. Both exchanges run in short-lived connections, on one thread
+for each satellite, so a slow server does not hold the other satellites.
+
+There is one exception. When a satellite sends an utterance for the agent as one
+binary payload (`STT_AUDIO_HANDLE`), the transport waits until the utterance is on
+the agent bus. Messages from one satellite must reach the bus in the order received
+(HIVEMIND-BRIDGE-1 §6), so a stop cannot overtake the speech before it. The other
+satellites wait during this time. The wait includes the earlier requests of that
+satellite, at most eight, and each one can take `timeout` seconds. Set a short
+`timeout` when one server has many satellites. Speech in a microphone stream does not have this guarantee.
+
+An `Error` event, a connection failure, a request longer than `timeout` or a missing
+Transcript gives a logged error and an "unknown" result. At most eight requests of
+one satellite wait; the next one fails at once.
 
 ---
 [Home](../README.md) · [Configuration →](configuration.md)

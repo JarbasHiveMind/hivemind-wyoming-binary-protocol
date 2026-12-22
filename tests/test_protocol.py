@@ -24,9 +24,8 @@ def _make_protocol(asr_uri="tcp://asr:10300", tts_uri="tcp://tts:10200"):
     proto.asr_uri = asr_uri
     proto.tts_uri = tts_uri
     proto.tts_voice = None
-    proto.sample_rate = SAMPLE_RATE
-    proto.sample_width = SAMPLE_WIDTH
-    proto.sample_channels = 1
+    proto.timeout = 60
+    proto._submit = lambda peer, request, reply, wait=False: reply(request())
     proto.refused_streams = set()
     proto.buffers = {}
     proto.hm_protocol = MagicMock()
@@ -124,7 +123,7 @@ def test_handle_request_no_transcript_surfaces_unknown(monkeypatch):
 
 def test_raw_audio_buffers_until_silence_then_injects(monkeypatch):
     seen = {}
-    def fake(uri, pcm, rate, width, channels, lang=None):
+    def fake(uri, pcm, rate, width, channels, lang=None, **k):
         seen["pcm"] = pcm
         return "what time is it"
     monkeypatch.setattr(protocol_module, "wyoming_transcribe", fake)
