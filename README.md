@@ -1,110 +1,104 @@
 # hivemind-wyoming-binary-protocol
+<!-- agent-hint
+covers: what the plugin does, which binary plugin to choose and how to start it
+source: hivemind_wyoming_binary_protocol/protocol.py, pyproject.toml
+generated: no
+verify: grep -q '\"hivemind-wyoming-binary-protocol-plugin\"' pyproject.toml && grep -v '^verify:' README.md | grep -q 'hivemind-wyoming-binary-protocol-plugin' && grep -v '^verify:' README.md | grep -q 'hivemind-mic-sat$'
+see: docs/index.md
+-->
 
-Binary audio plugin for [hivemind-core](https://github.com/JarbasHiveMind/HiveMind-core) whose speech-to-text and text-to-speech run on [Wyoming](https://github.com/rhasspy/wyoming) servers — the protocol Home Assistant voice uses.
+A binary audio plugin for [hivemind-core](https://github.com/JarbasHiveMind/HiveMind-core).
+Speech-to-text and text-to-speech run on [Wyoming](https://github.com/rhasspy/wyoming) servers,
+the protocol of Home Assistant voice. A satellite streams microphone audio to the HiveMind
+server, and the satellite runs no speech models.
 
-A lightweight HiveMind satellite streams raw microphone audio to the HiveMind server. The server relays that audio to a Wyoming ASR server for transcription, hands the transcript to the agent, and synthesizes the spoken reply through a Wyoming TTS server. The satellite runs no speech models.
+## Which binary plugin
 
-This is a drop-in alternative to [hivemind-audio-binary-protocol](https://github.com/JarbasHiveMind/hivemind-audio-binary-protocol): the same `hivemind.binary.protocol` contract and the same satellite-facing message shapes, with the OVOS STT and TTS plugins swapped for Wyoming servers. It shows the HiveMind audio and agent layers are not tied to OVOS, and it lets a Home Assistant user point a HiveMind server straight at the `wyoming-faster-whisper` and `wyoming-piper` servers they already run.
+hivemind-core loads one binary protocol plugin. Both plugins send the same messages to a
+satellite.
 
-## Requirements
+| You need | Choose |
+| :--- | :--- |
+| the Wyoming servers that you have, for example those of Home Assistant | this plugin |
+| speech models in a process or on a computer of their own | this plugin |
+| a wake word on the server | [hivemind-audio-binary-protocol](https://github.com/JarbasHiveMind/hivemind-audio-binary-protocol) |
+| a voice activity detection model on the server | hivemind-audio-binary-protocol |
+| OVOS STT and TTS plugins in the server process, or audio transformers | hivemind-audio-binary-protocol |
 
-A running Wyoming ASR server and a running Wyoming TTS server. The plugin is a client of both — it does not bundle any speech model. Any Wyoming server works: the `wyoming-faster-whisper` / `wyoming-piper` Home Assistant add-ons, standalone containers, or the `docker-compose.yml` in this repo.
-
-## Install
-
-```bash
-pip install hivemind-wyoming-binary-protocol
-```
-
-The plugin registers under the `hivemind.binary.protocol` entry-point group as `hivemind-wyoming-binary-protocol-plugin`.
+This plugin has no wake word. In a microphone stream, each sound above a fixed level that ends
+in silence is an utterance for the agent.
 
 ## Quickstart
 
-Start two Wyoming servers. If you already run them for Home Assistant, use those addresses. Otherwise the bundled compose stack brings up faster-whisper and Piper:
+You need:
 
-```bash
-docker compose up -d
-# wyoming-faster-whisper -> tcp://127.0.0.1:10300
-# wyoming-piper          -> tcp://127.0.0.1:10200
-```
+- a Wyoming speech-to-text server and a Wyoming text-to-speech server. Use the ones that Home
+  Assistant uses, or [wyoming-ovos-stt](https://github.com/OpenVoiceOS/wyoming-ovos-stt) and
+  [wyoming-ovos-tts](https://github.com/OpenVoiceOS/wyoming-ovos-tts), or the `docker-compose.yml`
+  of this repository.
+- an agent. The default agent of hivemind-core is OVOS: it needs a running `ovos-core` and its
+  messagebus on the same computer.
 
-Add the `binary_protocol` block to `~/.config/hivemind-core/server.json`:
+1. Install the plugin in the environment of hivemind-core:
 
-```json
-{
-  "binary_protocol": {
-    "module": "hivemind-wyoming-binary-protocol-plugin",
-    "hivemind-wyoming-binary-protocol-plugin": {
-      "asr_uri": "tcp://127.0.0.1:10300",
-      "tts_uri": "tcp://127.0.0.1:10200",
-      "tts_voice": "en_US-lessac-medium"
-    }
-  }
-}
-```
+   ```bash
+   pip install --pre hivemind-core hivemind-wyoming-binary-protocol
+   ```
 
-Start the server:
+2. Add the `binary_protocol` block to `~/.config/hivemind-core/server.json`, with the addresses
+   of your servers:
 
-```bash
-hivemind-core listen
-```
+   ```json
+   {
+     "binary_protocol": {
+       "module": "hivemind-wyoming-binary-protocol-plugin",
+       "hivemind-wyoming-binary-protocol-plugin": {
+         "asr_uri": "tcp://127.0.0.1:10300",
+         "tts_uri": "tcp://127.0.0.1:10200"
+       }
+     }
+   }
+   ```
 
-Point a [mic satellite](https://github.com/JarbasHiveMind/hivemind-mic-satellite) at it. The satellite streams audio; the server transcribes it on faster-whisper, the agent answers, and Piper speaks the reply back down to the satellite.
+3. Make the credentials of a satellite. The command shows an access key and a password:
 
-## Pointing at existing Home Assistant Wyoming add-ons
+   ```bash
+   hivemind-core add-client --name my-satellite --allow recognizer_loop:utterance --allow speak:b64_audio
+   ```
 
-If Home Assistant already runs the Wyoming Protocol add-ons, use their host and port instead of the compose stack. Host and port work as an alternative to a full URI:
+4. Start the server. The log has the line `BinaryData protocol: WyomingBinaryProtocol`:
 
-```json
-{
-  "asr_host": "homeassistant.local",
-  "asr_port": 10300,
-  "tts_host": "homeassistant.local",
-  "tts_port": 10200,
-  "tts_voice": "en_US-lessac-medium"
-}
-```
+   ```bash
+   hivemind-core listen
+   ```
 
-## Configuration
+5. On the satellite computer, with Python 3.11 or later, install
+   [hivemind-mic-satellite](https://github.com/JarbasHiveMind/hivemind-mic-satellite) with a
+   microphone plugin and a voice activity plugin, save the identity, and start it:
 
-| Key | Default | Description |
-|---|---|---|
-| `asr_uri` | — | Wyoming ASR server, e.g. `tcp://host:10300`. |
-| `asr_host` / `asr_port` | — / `10300` | Alternative to `asr_uri`. |
-| `tts_uri` | — | Wyoming TTS server, e.g. `tcp://host:10200`. |
-| `tts_host` / `tts_port` | — / `10200` | Alternative to `tts_uri`. |
-| `tts_voice` | server default | Voice name passed to the TTS server (e.g. `en_US-lessac-medium`). |
-| `timeout` | `60` | Seconds that one request to a Wyoming server can take. |
+   ```bash
+   pip install --pre hivemind-mic-satellite ovos-microphone-plugin-alsa ovos-vad-plugin-silero
+   hivemind-client --app mic-satellite set-identity --key <access-key> --password <password> \
+       --host ws://<server-address> --port 5678
+   hivemind-client --app mic-satellite test-identity
+   hivemind-mic-sat
+   ```
 
-Incoming stream metadata is honored: a payload states its own sample rate and width, and a format this node cannot process is rejected rather than misread.
+## Documentation
 
-## Audio streaming modes
-
-| Mode | Satellite sends | Server returns | Use case |
-|---|---|---|---|
-| Microphone stream | Raw PCM audio chunks | `recognizer_loop:utterance` on the agent bus and to the satellite | Mic satellite. The server segments, transcribes, and handles the utterance. |
-| STT transcription | Raw PCM audio | `recognizer_loop:transcribe.response` | The satellite wants a transcript without triggering the agent. |
-| STT handle | Raw PCM audio | Injects `recognizer_loop:utterance` | The satellite wants the server to act on the utterance. |
-| TTS reply | `speak:synth` / `speak:b64_audio` | WAV binary frame / base64 WAV | The agent speaks back to the satellite. |
-
-### Utterance segmentation
-
-The microphone stream carries no explicit turn boundaries, and this plugin runs no OVOS listener or VAD model. It segments by amplitude: once speech is detected, a run of trailing silence (about 800 ms) ends the utterance and flushes the buffer to the ASR server. A 30-second cap flushes a runaway stream. A satellite that already does client-side voice detection can send `recognizer_loop:record_end` for a precise cut. See [docs/audio_flow.md](docs/audio_flow.md).
+| Page | What you get there |
+| :--- | :--- |
+| [Documentation index](docs/index.md) | the pages in reading order |
+| [Audio flow](docs/audio_flow.md) | the audio modes, the segmentation and the Wyoming events |
+| [Configuration](docs/configuration.md) | each key, the language and the voice |
+| [Operations](docs/operations.md) | the Wyoming servers, the satellite, tests and new plugins |
 
 ## Related projects
 
-- [JarbasHiveMind/HiveMind-core](https://github.com/JarbasHiveMind/HiveMind-core) — the server this plugin extends
-- [JarbasHiveMind/hivemind-plugin-manager](https://github.com/JarbasHiveMind/hivemind-plugin-manager) — loads this plugin by entry-point
-- [JarbasHiveMind/hivemind-audio-binary-protocol](https://github.com/JarbasHiveMind/hivemind-audio-binary-protocol) — the OVOS-backed sibling this mirrors
-- [JarbasHiveMind/hivemind-mic-satellite](https://github.com/JarbasHiveMind/hivemind-mic-satellite) — reference satellite client
-- [rhasspy/wyoming](https://github.com/rhasspy/wyoming) — the Wyoming protocol
+- [hivemind-core](https://github.com/JarbasHiveMind/HiveMind-core): the server that loads the plugin.
+- [hivemind-plugin-manager](https://github.com/JarbasHiveMind/hivemind-plugin-manager): finds the plugin by its entry point.
+- [rhasspy/wyoming](https://github.com/rhasspy/wyoming): the Wyoming protocol.
 
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE).
-
-## Docs
-
-- [docs/audio_flow.md](docs/audio_flow.md): STT and TTS flow, segmentation, the Wyoming event exchange
-- [docs/configuration.md](docs/configuration.md): full configuration reference
-- [docs/operations.md](docs/operations.md): running Wyoming servers, satellite setup, authoring a binary plugin
