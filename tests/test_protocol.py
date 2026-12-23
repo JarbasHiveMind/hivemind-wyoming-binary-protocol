@@ -331,7 +331,7 @@ def _level(rate, width, channels):
     return pcm_to_wav(sample * channels * (rate // 10), rate, width, channels)
 
 
-@pytest.mark.parametrize("rate", [8000, 16000, 22050, 44100, 48000])
+@pytest.mark.parametrize("rate", [8000, 16000, 22050, 44100, 48000, 384000])
 @pytest.mark.parametrize("width", [1, 2, 3, 4])
 @pytest.mark.parametrize("channels", [1, 2, 4])
 def test_a_wav_file_is_converted(rate, width, channels):
@@ -351,7 +351,18 @@ def test_the_header_of_a_wav_file_wins_over_the_stated_format(monkeypatch):
     assert calls == [(_loud(1600), SAMPLE_RATE, SAMPLE_WIDTH, 1, "en-us")]
 
 
-def test_a_wav_file_in_the_microphone_stream_is_transcribed(monkeypatch):
+def _chunks(data, size):
+    return [data[start:start + size] for start in range(0, len(data), size)]
+
+
+@pytest.mark.parametrize("frames, stated_rate, size", [
+    pytest.param([_wav()] * 3, SAMPLE_RATE, 9600, id="each frame is a file"),
+    pytest.param([_level(48000, 2, 2)] * 3, 48000, 9600, id="each frame is a 48 kHz stereo file"),
+    pytest.param([_wav(), _loud(1600)], SAMPLE_RATE, 6400, id="a file, then samples"),
+    pytest.param(_chunks(_wav(), 1000), SAMPLE_RATE, 3200, id="one file in parts"),
+])
+def test_wav_files_in_the_microphone_stream(monkeypatch, frames, stated_rate, size):
+    """No speech is lost, and no header is in the audio."""
     from ovos_bus_client.message import Message
 
     seen = _recorder(monkeypatch)
@@ -359,13 +370,13 @@ def test_a_wav_file_in_the_microphone_stream_is_transcribed(monkeypatch):
     client = _make_client(peer="sat::9")
     proto.hm_protocol.clients = {"sat::9": client}
 
-    wav = _wav()
-    for start in range(0, len(wav), 1000):
-        proto.handle_microphone_input(wav[start:start + 1000], SAMPLE_RATE, SAMPLE_WIDTH, client)
+    for frame in frames:
+        proto.handle_microphone_input(frame, stated_rate, SAMPLE_WIDTH, client)
     proto.handle_record_end(Message("recognizer_loop:record_end",
                                     context={"source": "sat::9"}))
 
-    assert seen == [_loud(1600)]
+    assert [len(pcm) for pcm in seen] == [size]
+    assert b"RIFF" not in seen[0]
     proto.hm_protocol.handle_inject_agent_msg.assert_called_once()
 
 
@@ -399,6 +410,7 @@ def _with_header_field(offset, fmt, value):
     pytest.param(_with_header_field(20, "<H", 3), id="float"),
     pytest.param(_with_header_field(20, "<H", 7), id="mu-law"),
     pytest.param(_wav()[:20], id="header only in part"),
+    pytest.param(_wav()[:36] + b"LIST" + b"\xff\xff\x00\x00" + _wav()[36:], id="wrong chunk size"),
 ])
 def test_a_wav_file_that_is_not_readable_is_refused(monkeypatch, wav):
     seen = _recorder(monkeypatch)
@@ -460,6 +472,28 @@ def test_the_other_containers_are_refused(monkeypatch):
         proto.handle_stt_transcribe_request(payload, SAMPLE_RATE,
                                             SAMPLE_WIDTH, "en-us", client)
         assert seen == [], f"{label} reached the ASR server"
+
+
+@pytest.mark.parametrize("stated_rate", [SAMPLE_RATE, 48000])
+def test_a_wav_file_that_is_not_readable_is_not_in_the_microphone_stream(monkeypatch, stated_rate):
+    seen = _recorder(monkeypatch)
+    proto = _make_protocol()
+    client = _make_client()
+    proto.handle_microphone_input(_loud(1600), SAMPLE_RATE, SAMPLE_WIDTH, client)
+    for _ in range(3):
+        proto.handle_microphone_input(_with_header_field(20, "<H", 3), stated_rate, SAMPLE_WIDTH, client)
+    assert [m.payload.data["error"] for m in _rejections(client)] == ["unsupported_audio_format"]
+    proto._flush_stream(client)
+    assert seen == [_loud(1600)]
+
+
+def test_only_a_wav_file_goes_past_the_check_of_the_stated_rate(monkeypatch):
+    seen = _recorder(monkeypatch)
+    proto = _make_protocol()
+    client = _make_client()
+    proto.handle_stt_transcribe_request(b"OggS" + _loud(1000), 48000, SAMPLE_WIDTH, "en-us", client)
+    assert seen == []
+    assert _rejections(client)[0].payload.data["error"] == "unsupported_audio_format"
 
 
 def test_a_short_payload_is_not_a_container(monkeypatch):

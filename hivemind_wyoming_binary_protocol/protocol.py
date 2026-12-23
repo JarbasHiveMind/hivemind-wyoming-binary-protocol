@@ -43,10 +43,12 @@ SAMPLE_RATE = 16000
 SAMPLE_WIDTH = 2
 SAMPLE_CHANNELS = 1
 
-# The rates that a WAV header can state. A few bytes with a rate of 1 Hz would
-# become gigabytes at 16 kHz.
-WAV_RATES = range(8000, 384001)
 WAV = "RIFF/WAVE"
+# The rates that a WAV header can state. A file that states 1 Hz would become
+# thousands of times larger at 16 kHz.
+WAV_RATES = range(8000, 384001)
+# ``wave`` raises RuntimeError for a chunk that ends after the end of the file
+WAV_ERRORS = (EOFError, RuntimeError, ValueError, wave.Error)
 
 # A RAW_AUDIO stream has no turn boundaries, and this node runs no VAD: silence
 # after speech ends the utterance.
@@ -112,8 +114,7 @@ def pcm_to_wav(pcm: bytes, rate: int, width: int, channels: int) -> bytes:
 def wav_to_pcm(audio: bytes) -> bytes:
     """The samples of a WAV file as mono signed 16-bit PCM at 16 kHz.
 
-    Raises ``wave.Error``, ``EOFError`` or ``ValueError`` for a file that it
-    can not read.
+    Raises one of ``WAV_ERRORS`` for a file that it can not read.
     """
     with wave.open(io.BytesIO(audio), "rb") as wav:
         rate, width, channels = wav.getframerate(), wav.getsampwidth(), wav.getnchannels()
@@ -311,7 +312,7 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
         if container == WAV:
             try:
                 audio = wav_to_pcm(audio)
-            except (EOFError, ValueError, wave.Error) as e:
+            except WAV_ERRORS as e:
                 LOG.error(f"Rejecting audio: the WAV file is not readable: {e!r}")
                 return None
             sample_rate, sample_width = SAMPLE_RATE, SAMPLE_WIDTH
@@ -345,7 +346,16 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
         flushed after a run of trailing silence, when the speech reaches the 30 s
         cap, or on an explicit ``recognizer_loop:record_end``.
         """
-        if not _is_supported_audio_format(sample_rate, sample_width):
+        supported = _is_supported_audio_format(sample_rate, sample_width)
+        if _detect_container(bin_data) == WAV:
+            try:
+                bin_data = wav_to_pcm(bin_data)
+                sample_rate, sample_width = SAMPLE_RATE, SAMPLE_WIDTH
+                supported = True
+            except WAV_ERRORS as e:
+                LOG.debug(f"The WAV file from {client.peer} is not readable: {e!r}")
+                supported = False
+        if not supported:
             if client.peer not in self.refused_streams:
                 self.refused_streams.add(client.peer)
                 self._reject_audio_format(sample_rate, sample_width, client)

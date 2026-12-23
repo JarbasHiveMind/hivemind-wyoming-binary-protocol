@@ -57,13 +57,13 @@ async def _request(uri: str, exchange: Callable[[AsyncClient], Awaitable[T]],
 
     try:
         return await asyncio.wait_for(connect_and_exchange(), timeout)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         raise TimeoutError(f"no answer in {timeout} seconds") from None
     finally:
         try:
             # the close waits for unsent audio, which a stuck server never reads
             await asyncio.wait_for(client.disconnect(), CLOSE_TIMEOUT)
-        except (OSError, asyncio.TimeoutError) as e:
+        except (OSError, TimeoutError) as e:
             LOG.debug(f"Wyoming connection to {uri} did not close cleanly: {e!r}")
 
 

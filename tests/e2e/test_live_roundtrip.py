@@ -7,7 +7,7 @@ stack in the repo root:
     docker compose up -d          # wyoming-faster-whisper :10300, wyoming-piper :10200
     WYOMING_ASR_URI=tcp://127.0.0.1:10300 \
     WYOMING_TTS_URI=tcp://127.0.0.1:10200 \
-        pytest tests/e2e/test_live_roundtrip.py -v
+        .venv/bin/python -m pytest tests/e2e/test_live_roundtrip.py -v -rs
 
 The TTS→ASR loop is a genuine end-to-end proof: synthesize a phrase with Piper,
 feed the audio straight into faster-whisper, and check the transcript contains

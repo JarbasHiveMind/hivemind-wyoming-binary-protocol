@@ -78,7 +78,7 @@ two Wyoming servers, for example those of the compose stack:
 docker compose up -d
 WYOMING_ASR_URI=tcp://127.0.0.1:10300 \
 WYOMING_TTS_URI=tcp://127.0.0.1:10200 \
-    pytest tests/e2e/test_live_roundtrip.py -v
+    .venv/bin/python -m pytest tests/e2e/test_live_roundtrip.py -v -rs
 ```
 
 The tests synthesize a phrase, give the audio to the speech-to-text server, and check the

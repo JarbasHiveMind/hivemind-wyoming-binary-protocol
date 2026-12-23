@@ -61,19 +61,14 @@ tighter control, do voice detection on the satellite and end each turn with
 
 ### Audio format
 
-A satellite sends speech as bare PCM samples or as a WAV file.
-
-**Bare samples** have the format mono signed 16-bit PCM at 16 kHz (HIVEMIND-AUDIO-1 §2).
-A binary frame states its sample rate and width in its metadata. This plugin does not
-convert bare samples: a binary frame that states another format is rejected with a
-`recognizer_loop:speech.recognition.unknown` message that has
-`{"error": "unsupported_audio_format", ...}`. For a continuous stream the
-satellite gets this message once, not once per chunk. Configure the satellite to match.
+Send bare samples of mono signed 16-bit PCM at 16 kHz, the default format of HiveMind
+(HIVEMIND-AUDIO-1 §2). Bare samples are audio data without a file header. The plugin also reads a
+WAV file in their place, at any rate of the table below.
 
 **A WAV file** states its own format. The plugin reads the rate, the width and the
 channels from the header, and converts the audio to mono 16-bit at 16 kHz for the ASR server.
-The header wins over a rate or a width in the metadata or in the message. HiveMind-voice-relay
-before 1.4.2 sends its speech in this form.
+It does not use a rate or a width in the metadata or in the message then. HiveMind-voice-relay
+before 1.4.2 sends a WAV file with its default `stt_transport`, and works without a change.
 
 | Property of the WAV file | Accepted |
 |---|---|
@@ -81,25 +76,41 @@ before 1.4.2 sends its speech in this form.
 | Samples | integer PCM of 8, 16, 24 or 32 bits |
 | Channels | one or more. The plugin mixes them to one. |
 
-A WAV file with other samples, for example float or mu-law, is refused.
+Other samples, for example float or mu-law, are refused. With Python 3.11, a file with the
+extensible header (`WAVE_FORMAT_EXTENSIBLE`) is refused too. ffmpeg writes that header for 24-bit
+and 32-bit samples, for more than two channels, and for high rates such as 96000 Hz.
 
-In a microphone stream, a WAV header works at the start of the stream only, and the metadata of
-each frame must state 16000 Hz and 16 bits.
+**Bare samples** do not state their format. The metadata of a binary frame states the `sample_rate` in Hz
+and the `sample_width` in bytes, by default 16000 and 2. The plugin does not convert bare samples, and
+refuses a binary frame that states another format. No field states the channels, so mix stereo to mono before you send it.
+
+### WAV files in a microphone stream
+
+Each frame has bare samples or is a complete WAV file. When one WAV file is split over several
+frames, only the first frame has the header. That file must be mono 16-bit at 16 kHz.
 
 ### The base64 audio field
 
 The `audio` field of `recognizer_loop:b64_audio` and
-`recognizer_loop:b64_transcribe` carries base64 of bare samples or of a WAV file.
+`recognizer_loop:b64_transcribe` carries base64 of a WAV file or of bare mono samples.
 For bare samples in another format than the default, the message has the fields
 `sample_rate` and `sample_width`. The ASR server gets these samples without a conversion.
 
 ### Other containers
 
-Ogg, FLAC, RF64, AVI, and MP3 with an ID3 tag are refused on every path. The satellite gets the
-answer of a failed recognition, and the server logs the reason.
+Ogg, FLAC, RF64, AVI, and MP3 with an ID3 tag are refused. In a microphone stream the plugin finds
+them only at the start of an utterance. Each other format, for example WebM, AAC
+or MP3 without an ID3 tag, is not detected: its bytes go to the ASR server as samples.
 
-An MP3 without an ID3 tag is not detected. It starts with two bytes that are also an
-ordinary 16-bit sample, so a test for them can refuse real speech.
+### Answers to refused audio
+
+| Audio | Answer to the satellite |
+|---|---|
+| Bare samples in a binary frame, with metadata that is not 16000 Hz and 2 bytes. In a microphone stream, also a WAV file that the plugin can not read. | `recognizer_loop:speech.recognition.unknown` with `error: unsupported_audio_format`. Its `sample_rate` and `sample_width` fields are the format that the plugin accepts. A request for a transcript gets this message and no `transcribe.response`. |
+| In a request, a WAV file that the plugin can not read. Another container. | the answer of a [failed recognition](#what-the-satellite-receives), with `error: stt_failed` |
+
+A microphone stream in a refused format gets the first answer once, not once for each frame.
+To correct `unsupported_audio_format`, record at 16000 Hz with 16-bit samples, or send a WAV file.
 
 ### Audio to the satellite
 
@@ -156,6 +167,8 @@ A failed recognition has `"error": "stt_failed"` in its answer:
 `recognizer_loop:speech.recognition.unknown`,
 `recognizer_loop:transcribe.response` or
 `recognizer_loop:b64_transcribe.response`. Audio without words has no `error` field.
+The cause is the audio or the ASR server: not configured, not available, or too slow. The log of
+hivemind-core shows which one.
 
 A failed synthesis gives `speak:synth.error` for `speak:synth`, and a null `audio`
 field in `speak:b64_audio.response` for `speak:b64_audio`.
