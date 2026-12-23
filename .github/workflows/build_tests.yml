@@ -12,3 +12,4 @@ jobs:
       # entirely (it is gated on `inputs.test_path != ''`) and still reports
       # success, so this job built and installed the wheel and ran no test.
       test_path: 'tests'
+      install_extras: 'test'
