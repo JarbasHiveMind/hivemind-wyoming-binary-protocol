@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.6a1](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/tree/0.1.6a1) (2026-12-23)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/compare/0.1.5a1...0.1.6a1)
+
+**Merged pull requests:**
+
+- fix: tell the satellite when its base64 audio gives no transcript [\#17](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/pull/17) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.1.5a1](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/tree/0.1.5a1) (2026-12-23)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/compare/0.1.4a1...0.1.5a1)
