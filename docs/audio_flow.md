@@ -133,8 +133,26 @@ satellite, at most eight, and each one can take `timeout` seconds. Set a short
 `timeout` when one server has many satellites. Speech in a microphone stream does not have this guarantee.
 
 An `Error` event, a connection failure, a request longer than `timeout` or a missing
-Transcript gives a logged error and an "unknown" result. At most eight requests of
-one satellite wait; the next one fails at once.
+Transcript gives a logged error. At most eight requests of one satellite wait; the
+next one fails at once.
+
+## What the satellite receives
+
+A microphone stream that has words gives the satellite a
+`recognizer_loop:utterance` message with the transcript, and gives the same
+utterance to the agent. A binary `STT_AUDIO_HANDLE` payload gives the utterance to
+the agent only.
+
+A failed recognition on a binary path has `"error": "stt_failed"` in its
+`recognizer_loop:speech.recognition.unknown` or
+`recognizer_loop:transcribe.response` message. Audio without words has no `error`
+field. The base64 paths do not have the field.
+
+A failed synthesis gives `speak:synth.error` for `speak:synth`, and a null `audio`
+field in `speak:b64_audio.response` for `speak:b64_audio`.
+
+The `file_name` of a `TTS_AUDIO` frame comes from the audio content, so two
+different replies have different names.
 
 ---
 [Home](../README.md) · [Configuration →](configuration.md)

@@ -82,7 +82,7 @@ Incoming stream metadata is honored: a payload states its own sample rate and wi
 
 | Mode | Satellite sends | Server returns | Use case |
 |---|---|---|---|
-| Microphone stream | Raw PCM audio chunks | `recognizer_loop:utterance` on the agent bus | Mic satellite. The server segments, transcribes, and handles the utterance. |
+| Microphone stream | Raw PCM audio chunks | `recognizer_loop:utterance` on the agent bus and to the satellite | Mic satellite. The server segments, transcribes, and handles the utterance. |
 | STT transcription | Raw PCM audio | `recognizer_loop:transcribe.response` | The satellite wants a transcript without triggering the agent. |
 | STT handle | Raw PCM audio | Injects `recognizer_loop:utterance` | The satellite wants the server to act on the utterance. |
 | TTS reply | `speak:synth` / `speak:b64_audio` | WAV binary frame / base64 WAV | The agent speaks back to the satellite. |
