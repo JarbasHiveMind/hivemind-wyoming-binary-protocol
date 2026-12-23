@@ -429,8 +429,8 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
                                     lang or client.sess.lang, client, wait=True)
 
     # ── base64 STT/TTS over the OVOS bus ──────────────────────────────────
-    def transcribe_b64_audio(self, message: Message) -> list[tuple[str, float]]:
-        """Transcribe the base64 audio field of an STT bus message.
+    def transcribe_b64_audio(self, message: Message) -> list[tuple[str, float]] | None:
+        """Transcribe the base64 audio field of an STT bus message. None on failure.
 
         The field carries headerless PCM, by default mono signed 16-bit at 16 kHz.
         The ``sample_rate`` and ``sample_width`` fields of the message override it.
@@ -441,6 +441,8 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
         sample_width = message.data.get("sample_width", SAMPLE_WIDTH)
         pcm = pybase64.b64decode(b64audio)
         text = self.transcribe(pcm, sample_rate, sample_width, lang)
+        if text is None:
+            return None
         return [(text, 1.0)] if text else []
 
     def get_b64_tts(self, message: Message) -> str | None:
@@ -458,7 +460,8 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
                                       {"utterances": [u[0] for u in transcriptions],
                                        "lang": lang})
             else:
-                msg = message.forward("recognizer_loop:speech.recognition.unknown")
+                msg = message.forward("recognizer_loop:speech.recognition.unknown",
+                                      {"error": "stt_failed"} if transcriptions is None else {})
             self.hm_protocol.agent_protocol.bus.emit(msg)
 
         source = message.context.get("source")
@@ -474,6 +477,8 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
             msg = message.reply("recognizer_loop:b64_transcribe.response",
                                 {"lang": get_message_lang(message),
                                  "transcriptions": transcriptions or []})
+            if transcriptions is None:
+                msg.data["error"] = "stt_failed"
             if msg.context.get("destination") is None:
                 msg.context["destination"] = "skills"
             client.send(HiveMessage(HiveMessageType.BUS, msg))

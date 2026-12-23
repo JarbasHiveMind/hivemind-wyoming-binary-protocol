@@ -309,7 +309,7 @@ def test_b64_transcribe_rejects_a_wav_container(monkeypatch):
                   {"audio": base64.b64encode(wav).decode("utf-8"),
                    "lang": "en-us"})
 
-    assert proto.transcribe_b64_audio(msg) == []
+    assert proto.transcribe_b64_audio(msg) is None
     assert seen == []  # the container never reached the ASR server
 
 

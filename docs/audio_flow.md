@@ -143,10 +143,10 @@ A microphone stream that has words gives the satellite a
 utterance to the agent. A binary `STT_AUDIO_HANDLE` payload gives the utterance to
 the agent only.
 
-A failed recognition on a binary path has `"error": "stt_failed"` in its
-`recognizer_loop:speech.recognition.unknown` or
-`recognizer_loop:transcribe.response` message. Audio without words has no `error`
-field. The base64 paths do not have the field.
+A failed recognition has `"error": "stt_failed"` in its answer:
+`recognizer_loop:speech.recognition.unknown`,
+`recognizer_loop:transcribe.response` or
+`recognizer_loop:b64_transcribe.response`. Audio without words has no `error` field.
 
 A failed synthesis gives `speak:synth.error` for `speak:synth`, and a null `audio`
 field in `speak:b64_audio.response` for `speak:b64_audio`.

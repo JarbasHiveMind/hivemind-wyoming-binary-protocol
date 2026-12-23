@@ -325,9 +325,10 @@ def test_a_blank_transcript_is_not_an_utterance(node, monkeypatch, text):
 
 
 def test_malformed_b64_audio_gets_an_answer(node):
-    node.handle_transcribe_b64(request("recognizer_loop:b64_transcribe", audio="a"))
+    node.handle_transcribe_b64(request("recognizer_loop:b64_transcribe", audio="a", lang="pt-PT"))
     wait_for(lambda: node.client.sent)
-    assert node.client.sent[0].payload.data["transcriptions"] == []
+    assert node.client.sent[0].payload.data == {
+        "transcriptions": [], "lang": "pt-PT", "error": "stt_failed"}
 
 
 def test_failed_b64_audio_emits_no_utterance(node, monkeypatch):
@@ -335,6 +336,18 @@ def test_failed_b64_audio_emits_no_utterance(node, monkeypatch):
     node.handle_audio_b64(request("recognizer_loop:b64_audio", audio=b64(SPEECH)))
     wait_for(lambda: node.bus_messages)
     assert [m.msg_type for m in node.bus_messages] == ["recognizer_loop:speech.recognition.unknown"]
+    assert node.bus_messages[0].data == {"error": "stt_failed"}
+
+
+def test_b64_audio_without_words_is_not_a_failure(node, monkeypatch):
+    monkeypatch.setattr("hivemind_wyoming_binary_protocol.protocol.wyoming_transcribe",
+                        lambda *args, **kwargs: "")
+    node.handle_audio_b64(request("recognizer_loop:b64_audio", audio=b64(SPEECH)))
+    node.handle_transcribe_b64(
+        request("recognizer_loop:b64_transcribe", audio=b64(SPEECH), lang="pt-PT"))
+    wait_for(lambda: node.bus_messages and node.client.sent)
+    assert node.bus_messages[0].data == {}
+    assert node.client.sent[0].payload.data == {"transcriptions": [], "lang": "pt-PT"}
 
 
 @pytest.mark.parametrize("handler,data", [
