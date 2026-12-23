@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.5a1](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/tree/0.1.5a1) (2026-12-23)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/compare/0.1.4a1...0.1.5a1)
+
+**Merged pull requests:**
+
+- fix: tell the satellite about failures and heard speech, name each TTS file [\#15](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/pull/15) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.1.4a1](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/tree/0.1.4a1) (2026-12-22)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/compare/0.1.3a2...0.1.4a1)
