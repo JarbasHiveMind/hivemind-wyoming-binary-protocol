@@ -8,6 +8,7 @@ neural backends.
 import struct
 from unittest.mock import MagicMock
 
+import pytest
 from hivemind_bus_client.message import HiveMessageType
 
 import hivemind_wyoming_binary_protocol.protocol as protocol_module
@@ -16,6 +17,7 @@ from hivemind_wyoming_binary_protocol.protocol import (
     SAMPLE_WIDTH,
     WyomingBinaryProtocol,
     pcm_to_wav,
+    wav_to_pcm,
 )
 
 
@@ -254,9 +256,6 @@ def test_b64_transcribe_replies_to_satellite(monkeypatch):
     proto.hm_protocol.clients = {"sat::1": client}
 
     from ovos_bus_client.message import Message
-    # headerless PCM: the b64 STT field is not a container (HIVEMIND-AUDIO-1 §2).
-    # This test used to send a WAV here, and passed only because the ASR call is
-    # mocked, so the 44-byte header it prepended was never measured.
     b64 = base64.b64encode(_loud(2000)).decode()
     proto.handle_transcribe_b64(Message("recognizer_loop:b64_transcribe",
                                         {"audio": b64, "lang": "en-us"},
@@ -287,35 +286,8 @@ def test_synthesize_helper_connection_error_returns_none():
     assert wyoming_synthesize("tcp://127.0.0.1:1", "hello") is None
 
 
-# ── the base64 STT field is headerless PCM, not a container ───────────────
-def test_b64_transcribe_rejects_a_wav_container(monkeypatch):
-    """A WAV in the b64 audio field is refused, not transcribed.
-
-    HIVEMIND-AUDIO-1 §2: the audio inside the STT tags carries uncompressed
-    PCM, and a receiver that can not process the bytes must reject them rather
-    than misinterpret them. Before the fix the 44-byte RIFF header was handed
-    to the ASR server as audio.
-    """
-    import base64
-
-    seen = []
-    monkeypatch.setattr(protocol_module, "wyoming_transcribe",
-                        lambda uri, pcm, *a, **k: seen.append(pcm) or "hello")
-    proto = _make_protocol()
-
-    from ovos_bus_client.message import Message
-    wav = pcm_to_wav(_loud(1600), SAMPLE_RATE, SAMPLE_WIDTH, 1)
-    assert wav[:4] == b"RIFF"
-    msg = Message("recognizer_loop:b64_transcribe",
-                  {"audio": base64.b64encode(wav).decode("utf-8"),
-                   "lang": "en-us"})
-
-    assert proto.transcribe_b64_audio(msg) is None
-    assert seen == []  # the container never reached the ASR server
-
-
+# ── speech as headerless PCM and as a WAV file ────────────────────────────
 def test_b64_transcribe_accepts_headerless_pcm(monkeypatch):
-    """The control: the same samples without the header still transcribe."""
     import base64
 
     seen = []
@@ -333,7 +305,6 @@ def test_b64_transcribe_accepts_headerless_pcm(monkeypatch):
     assert seen == [pcm]
 
 
-# ── every audio surface refuses a container, not just the base64 field ────
 def _recorder(monkeypatch, text="hello"):
     """Substitute the ASR client and record exactly what reaches it."""
     seen = []
@@ -353,43 +324,34 @@ def _wav():
     return wav
 
 
-def test_binary_transcribe_request_refuses_a_container(monkeypatch):
-    """STT_AUDIO_TRANSCRIBE. The header used to reach the ASR as audio."""
-    seen = _recorder(monkeypatch)
-    proto = _make_protocol()
-    client = _make_client()
-
-    proto.handle_stt_transcribe_request(_wav(), SAMPLE_RATE, SAMPLE_WIDTH,
-                                        "en-us", client)
-
-    assert seen == []
-    replies = [m for m in _bus(client)
-               if m.payload.msg_type == "recognizer_loop:transcribe.response"]
-    assert len(replies) == 1
-    assert replies[0].payload.data["transcriptions"] == []
+def _level(rate, width, channels):
+    """100 ms of a constant level, a quarter of full scale, as a WAV file."""
+    value = 160 if width == 1 else 1 << (8 * width - 3)  # 8-bit samples are unsigned
+    sample = value.to_bytes(width, "little")
+    return pcm_to_wav(sample * channels * (rate // 10), rate, width, channels)
 
 
-def test_binary_handle_request_refuses_a_container(monkeypatch):
-    """STT_AUDIO_HANDLE. No utterance may be injected from a header."""
-    seen = _recorder(monkeypatch)
-    proto = _make_protocol()
-    client = _make_client()
-
-    proto.handle_stt_handle_request(_wav(), SAMPLE_RATE, SAMPLE_WIDTH,
-                                    "en-us", client)
-
-    assert seen == []
-    proto.hm_protocol.handle_inject_agent_msg.assert_not_called()
-    assert [m for m in _bus(client)
-            if m.payload.msg_type == "recognizer_loop:speech.recognition.unknown"]
+@pytest.mark.parametrize("rate", [8000, 16000, 22050, 44100, 48000])
+@pytest.mark.parametrize("width", [1, 2, 3, 4])
+@pytest.mark.parametrize("channels", [1, 2, 4])
+def test_a_wav_file_is_converted(rate, width, channels):
+    """The level of the samples stays, so a wrong width or a wrong sign shows."""
+    pcm = wav_to_pcm(_level(rate, width, channels))
+    samples = struct.unpack(f"<{len(pcm) // 2}h", pcm)
+    assert abs(len(samples) - 1600) <= 2
+    # the converter starts from silence, so the first samples rise to the level
+    assert all(abs(sample - 8192) <= 2 for sample in samples[10:])
 
 
-def test_raw_audio_stream_refuses_a_container(monkeypatch):
-    """RAW_AUDIO, the path the module docstring calls the primary one.
+def test_the_header_of_a_wav_file_wins_over_the_stated_format(monkeypatch):
+    calls = []
+    monkeypatch.setattr(protocol_module, "wyoming_transcribe",
+                        lambda uri, *a, **k: calls.append(a) or "hello")
+    assert _make_protocol().transcribe(_wav(), 44100, 4, "en-us") == "hello"
+    assert calls == [(_loud(1600), SAMPLE_RATE, SAMPLE_WIDTH, 1, "en-us")]
 
-    A satellite that streams a whole WAV and then ends the turn had its
-    header transcribed with the samples.
-    """
+
+def test_a_wav_file_in_the_microphone_stream_is_transcribed(monkeypatch):
     from ovos_bus_client.message import Message
 
     seen = _recorder(monkeypatch)
@@ -397,16 +359,58 @@ def test_raw_audio_stream_refuses_a_container(monkeypatch):
     client = _make_client(peer="sat::9")
     proto.hm_protocol.clients = {"sat::9": client}
 
-    proto.handle_microphone_input(_wav(), SAMPLE_RATE, SAMPLE_WIDTH, client)
+    wav = _wav()
+    for start in range(0, len(wav), 1000):
+        proto.handle_microphone_input(wav[start:start + 1000], SAMPLE_RATE, SAMPLE_WIDTH, client)
     proto.handle_record_end(Message("recognizer_loop:record_end",
                                     context={"source": "sat::9"}))
 
+    assert seen == [_loud(1600)]
+    proto.hm_protocol.handle_inject_agent_msg.assert_called_once()
+
+
+def test_a_wav_file_that_is_cut_off_keeps_its_whole_frames(monkeypatch):
+    seen = _recorder(monkeypatch)
+    assert _make_protocol().transcribe(_wav()[:-101], SAMPLE_RATE, SAMPLE_WIDTH, "en-us") == "hello"
+    assert seen == [_loud(1549)]
+
+
+def test_a_wav_file_of_unknown_length_is_read(monkeypatch):
+    """A program that writes to a pipe states the largest size in both fields."""
+    seen = _recorder(monkeypatch)
+    wav = bytearray(_wav())
+    struct.pack_into("<I", wav, 4, 0xFFFFFFFF)
+    struct.pack_into("<I", wav, 40, 0xFFFFFFFF)
+    assert _make_protocol().transcribe(bytes(wav), SAMPLE_RATE, SAMPLE_WIDTH, "en-us") == "hello"
+    assert seen == [_loud(1600)]
+
+
+def _with_header_field(offset, fmt, value):
+    wav = bytearray(_wav())
+    struct.pack_into(fmt, wav, offset, value)
+    return bytes(wav)
+
+
+@pytest.mark.parametrize("wav", [
+    pytest.param(_with_header_field(24, "<I", 7999), id="7999 Hz"),
+    pytest.param(_with_header_field(24, "<I", 0xFFFFFFFF), id="4 GHz"),
+    pytest.param(_with_header_field(22, "<H", 0), id="no channel"),
+    pytest.param(_with_header_field(34, "<H", 64), id="64 bits"),
+    pytest.param(_with_header_field(20, "<H", 3), id="float"),
+    pytest.param(_with_header_field(20, "<H", 7), id="mu-law"),
+    pytest.param(_wav()[:20], id="header only in part"),
+])
+def test_a_wav_file_that_is_not_readable_is_refused(monkeypatch, wav):
+    seen = _recorder(monkeypatch)
+    proto = _make_protocol()
+    client = _make_client()
+    proto.handle_stt_transcribe_request(wav, SAMPLE_RATE, SAMPLE_WIDTH, "en-us", client)
     assert seen == []
-    proto.hm_protocol.handle_inject_agent_msg.assert_not_called()
+    assert [m.payload.data for m in _bus(client)] == [
+        {"transcriptions": [], "lang": "en-us", "error": "stt_failed"}]
 
 
-def test_the_same_samples_headerless_still_reach_the_asr(monkeypatch):
-    """The control for all three, on the same bytes minus the header."""
+def test_headerless_samples_reach_the_asr_unchanged(monkeypatch):
     from ovos_bus_client.message import Message
 
     pcm = _loud(1600)
@@ -439,16 +443,10 @@ def test_the_same_samples_headerless_still_reach_the_asr(monkeypatch):
     proto3.hm_protocol.handle_inject_agent_msg.assert_called_once()
 
 
-def test_the_other_containers_are_refused_too(monkeypatch):
-    """§2 asks for a refusal of what can not be processed, not of WAV alone.
-
-    Each of these was transcribed as PCM before. No fleet sender is known to
-    produce them in these fields, so this is completeness against the clause
-    rather than a second measured defect.
-    """
+def test_the_other_containers_are_refused(monkeypatch):
+    """The plugin has no decoder for these, and their bytes are not samples."""
     samples = _loud(1000)
     containers = {
-        "RIFF/WAVE": pcm_to_wav(samples, SAMPLE_RATE, SAMPLE_WIDTH, 1),
         "RIFF/AVI": b"RIFF" + b"\x00" * 4 + b"AVI " + samples,
         "RF64": b"RF64" + b"\xff" * 4 + b"WAVE" + samples,
         "Ogg": b"OggS" + b"\x00" * 8 + samples,
@@ -465,13 +463,7 @@ def test_the_other_containers_are_refused_too(monkeypatch):
 
 
 def test_a_short_payload_is_not_a_container(monkeypatch):
-    """The negative result, kept as a test.
-
-    Eleven bytes can not hold a RIFF header and samples, so there is no
-    container to misread and nothing to refuse. The worst case is a few
-    bytes of junk handed to the ASR, which a sender achieves just as well
-    with bare PCM.
-    """
+    """Eleven bytes can not hold a RIFF header."""
     seen = _recorder(monkeypatch)
     proto = _make_protocol()
     client = _make_client()

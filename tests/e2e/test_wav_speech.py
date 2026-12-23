@@ -8,20 +8,21 @@ import wave
 
 import pybase64
 import pytest
-from hivemind_bus_client.message import HiveMessage, HiveMessageType, HiveMindBinaryPayloadType
+from hivemind_bus_client.message import (
+    HiveMessage,
+    HiveMessageType,
+    HiveMindBinaryPayloadType,
+)
 from hivescope import Link, TopologyBuilder
 from ovos_bus_client.message import Message
 from ovos_bus_client.session import Session
 
 from hivemind_wyoming_binary_protocol.protocol import WyomingBinaryProtocol
-from tests.test_wyoming_server import Handler, server, wait_for  # noqa: F401
+from tests.test_wyoming_server import server, wait_for  # noqa: F401
 
 ALLOWED = ["recognizer_loop:b64_transcribe", "recognizer_loop:b64_audio", "recognizer_loop:utterance"]
 TRANSCRIPT = "audio 3200"  # 100 ms of 16-bit mono at 16 kHz
 TRANSCRIPTIONS = [[TRANSCRIPT, 1.0]]
-
-refused = pytest.mark.xfail(strict=True, raises=AssertionError,
-                            reason="hivemind-wyoming-binary-protocol#22")
 
 
 def wav(rate=16000, channels=1):
@@ -66,7 +67,6 @@ def answers(satellite):
             for m in satellite.recorder.received(HiveMessageType.BUS.value, direction="in")]
 
 
-@refused
 @pytest.mark.parametrize("rate, channels", [(16000, 1), (48000, 2)])
 def test_a_wav_file_in_a_b64_request_is_transcribed(mesh, rate, channels):
     _, first, second = mesh
@@ -76,7 +76,6 @@ def test_a_wav_file_in_a_b64_request_is_transcribed(mesh, rate, channels):
     assert answers(second) == []
 
 
-@refused
 @pytest.mark.parametrize("rate, channels", [(16000, 1), (48000, 2)])
 def test_a_wav_file_in_a_binary_request_is_transcribed(mesh, rate, channels):
     _, first, second = mesh
@@ -86,7 +85,6 @@ def test_a_wav_file_in_a_binary_request_is_transcribed(mesh, rate, channels):
     assert answers(second) == []
 
 
-@refused
 @pytest.mark.parametrize("rate, channels", [(16000, 1), (48000, 2)])
 def test_a_wav_file_for_the_agent_is_an_utterance_of_its_satellite(mesh, rate, channels):
     master, first, second = mesh

@@ -24,6 +24,7 @@ from hivemind_plugin_manager.protocols import BinaryDataHandlerProtocol, ClientC
 from ovos_bus_client.message import Message
 from ovos_bus_client.util import get_message_lang
 from ovos_utils.log import LOG
+from wyoming.audio import AudioChunk, AudioChunkConverter
 
 from hivemind_wyoming_binary_protocol.client import (
     DEFAULT_TIMEOUT,
@@ -36,11 +37,16 @@ if TYPE_CHECKING:  # hivemind-core is the AGPL host; imported only for typing
 
 
 # HIVEMIND-AUDIO-1 §2 default stream format: mono signed 16-bit PCM at 16 kHz.
-# There is no resampling here: a binary payload that states another format is
-# rejected.
+# A WAV file is converted to it. Bare samples that state another format in a
+# binary payload are rejected.
 SAMPLE_RATE = 16000
 SAMPLE_WIDTH = 2
 SAMPLE_CHANNELS = 1
+
+# The rates that a WAV header can state. A few bytes with a rate of 1 Hz would
+# become gigabytes at 16 kHz.
+WAV_RATES = range(8000, 384001)
+WAV = "RIFF/WAVE"
 
 # A RAW_AUDIO stream has no turn boundaries, and this node runs no VAD: silence
 # after speech ends the utterance.
@@ -62,7 +68,7 @@ def _is_supported_audio_format(sample_rate: int, sample_width: int) -> bool:
 def _detect_container(audio: bytes) -> str | None:
     """Name the container the bytes start with, or None for bare samples.
 
-    Each test is as long as the format allows, because a false positive refuses
+    Each test is as long as the format allows, because a false positive loses
     real speech. An MP3 without an ID3 tag starts with two bytes that are also
     an ordinary sample, so it is not detected.
     """
@@ -101,6 +107,25 @@ def pcm_to_wav(pcm: bytes, rate: int, width: int, channels: int) -> bytes:
         wav.setframerate(rate)
         wav.writeframes(pcm)
     return buf.getvalue()
+
+
+def wav_to_pcm(audio: bytes) -> bytes:
+    """The samples of a WAV file as mono signed 16-bit PCM at 16 kHz.
+
+    Raises ``wave.Error``, ``EOFError`` or ``ValueError`` for a file that it
+    can not read.
+    """
+    with wave.open(io.BytesIO(audio), "rb") as wav:
+        rate, width, channels = wav.getframerate(), wav.getsampwidth(), wav.getnchannels()
+        # Python 3.15 opens a file of float samples, the versions before it raise
+        is_float = hasattr(wav, "getformat") and wav.getformat() == wave.WAVE_FORMAT_IEEE_FLOAT
+        if is_float or rate not in WAV_RATES or width > 4:
+            kind = "float" if is_float else "integer"
+            raise ValueError(f"unsupported samples: {rate} Hz, {8 * width}-bit {kind}")
+        frames = wav.readframes(wav.getnframes())
+    frames = frames[:len(frames) - len(frames) % (width * channels)]  # of a file that is cut off
+    converter = AudioChunkConverter(rate=SAMPLE_RATE, width=SAMPLE_WIDTH, channels=SAMPLE_CHANNELS)
+    return converter.convert(AudioChunk(rate, width, channels, frames)).audio
 
 
 @dataclass
@@ -269,30 +294,33 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
         return client
 
     # ── Wyoming backends ──────────────────────────────────────────────────
-    def transcribe(self, pcm: bytes, sample_rate: int, sample_width: int,
+    def transcribe(self, audio: bytes, sample_rate: int, sample_width: int,
                    lang: str | None) -> str | None:
-        """Transcribe raw PCM via the Wyoming ASR server.
+        """Transcribe raw PCM or a WAV file via the Wyoming ASR server.
 
         None on failure, an empty string for audio without words.
 
-        Every audio path uses this method, so it is the one place that refuses
-        a container.
+        The header of a WAV file states its format, in place of ``sample_rate``
+        and ``sample_width``. Every audio path uses this method, so it is the
+        one place that reads a WAV file and refuses the other containers.
         """
         if not self.asr_uri:
             LOG.error("Wyoming ASR request with no asr_uri configured")
             return None
-        container = _detect_container(pcm)
-        if container is not None:
-            # HIVEMIND-AUDIO-1 §2 allows only bare samples, and §7 forbids a
-            # receiver to read the format from the payload
-            LOG.error(
-                f"Rejecting audio: the payload is a {container} container, "
-                f"and every audio surface of this node carries headerless "
-                f"PCM (HIVEMIND-AUDIO-1 §2). Send the sample frames only, "
-                f"with the rate and the width in the tag metadata or the "
-                f"message.")
+        container = _detect_container(audio)
+        if container == WAV:
+            try:
+                audio = wav_to_pcm(audio)
+            except (EOFError, ValueError, wave.Error) as e:
+                LOG.error(f"Rejecting audio: the WAV file is not readable: {e!r}")
+                return None
+            sample_rate, sample_width = SAMPLE_RATE, SAMPLE_WIDTH
+        elif container is not None:
+            LOG.error(f"Rejecting audio: the payload is a {container} container. "
+                      f"Send a WAV file, or the sample frames only, with the rate and "
+                      f"the width in the tag metadata or the message.")
             return None
-        text = wyoming_transcribe(self.asr_uri, pcm, sample_rate, sample_width,
+        text = wyoming_transcribe(self.asr_uri, audio, sample_rate, sample_width,
                                   SAMPLE_CHANNELS, lang, timeout=self.timeout)
         return None if text is None else text.strip(" '\"\n")
 
@@ -410,7 +438,8 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
                                       client: "HiveMindClientConnection") -> None:
         """Transcribe one payload and return ``transcribe.response``."""
         LOG.debug(f"Received binary STT input: {len(bin_data)} bytes")
-        if not _is_supported_audio_format(sample_rate, sample_width):
+        if (_detect_container(bin_data) != WAV
+                and not _is_supported_audio_format(sample_rate, sample_width)):
             self._reject_audio_format(sample_rate, sample_width, client)
             return
         lang = self._audio_lang(lang, client.sess.lang)
@@ -435,7 +464,8 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
         the agent before the utterance (HIVEMIND-BRIDGE-1 §6).
         """
         LOG.debug(f"Received binary STT input: {len(bin_data)} bytes")
-        if not _is_supported_audio_format(sample_rate, sample_width):
+        if (_detect_container(bin_data) != WAV
+                and not _is_supported_audio_format(sample_rate, sample_width)):
             self._reject_audio_format(sample_rate, sample_width, client)
             return
         self._transcribe_and_inject(bin_data, sample_rate, sample_width,
@@ -445,8 +475,9 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
     def transcribe_b64_audio(self, message: Message) -> list[tuple[str, float]] | None:
         """Transcribe the base64 audio field of an STT bus message. None on failure.
 
-        The field carries headerless PCM, by default mono signed 16-bit at 16 kHz.
-        The ``sample_rate`` and ``sample_width`` fields of the message override it.
+        The field carries a WAV file or headerless PCM, by default mono signed
+        16-bit at 16 kHz. The ``sample_rate`` and ``sample_width`` fields of the
+        message state another format of the PCM.
         """
         b64audio = message.data["audio"]
         lang = self._audio_lang(message.data.get("lang"), get_message_lang(message))
