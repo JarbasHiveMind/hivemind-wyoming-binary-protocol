@@ -25,6 +25,7 @@ Homepage = "https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol"
 test = [
     "pytest",
     "pytest-cov",
+    "hivescope>=0.9.1a1",
 ]
 
 [project.entry-points."hivemind.binary.protocol"]
@@ -32,7 +33,7 @@ test = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--ignore=tests/e2e"
+addopts = "--ignore=tests/e2e/test_live_roundtrip.py"
 
 [tool.setuptools]
 packages = ["hivemind_wyoming_binary_protocol"]

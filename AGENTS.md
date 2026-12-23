@@ -7,7 +7,8 @@ Wyoming servers for speech.
 
 - `hivemind_wyoming_binary_protocol/protocol.py`: the handlers, the segmentation, the bus events.
 - `hivemind_wyoming_binary_protocol/client.py`: the Wyoming requests.
-- `tests/`: unit tests with a Wyoming server in the process. `tests/e2e` needs real servers.
+- `tests/`: tests with a Wyoming server in the process. `tests/e2e/test_wav_speech.py` adds hivemind-core and two satellites.
+  `tests/e2e/test_live_roundtrip.py` needs real servers.
 
 ## Setup and tests
 
