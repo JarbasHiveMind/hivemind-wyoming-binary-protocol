@@ -1,4 +1,11 @@
 # Configuration Reference
+<!-- agent-hint
+covers: each key of the plugin block
+source: hivemind_wyoming_binary_protocol/protocol.py
+generated: no
+verify: for k in $(grep -o '^| `[a-z_]*' docs/configuration.md | tr -d '|` '); do grep -qE "\"$k\"|[{]kind[}]_${k#*_}" hivemind_wyoming_binary_protocol/protocol.py || exit 1; done
+see: operations.md
+-->
 
 The plugin is configured under the `binary_protocol` key in
 `~/.config/hivemind-core/server.json`.
@@ -20,19 +27,19 @@ The plugin is configured under the `binary_protocol` key in
 
 | Key | Default | Description |
 |---|---|---|
-| `asr_uri` | — | Wyoming ASR server URI, e.g. `tcp://host:10300`. |
-| `asr_host` | — | ASR host, used when `asr_uri` is absent. |
+| `asr_uri` | none | Wyoming ASR server URI, e.g. `tcp://host:10300`. |
+| `asr_host` | none | ASR host, used when `asr_uri` is absent. |
 | `asr_port` | `10300` | ASR port, paired with `asr_host`. |
-| `tts_uri` | — | Wyoming TTS server URI, e.g. `tcp://host:10200`. |
-| `tts_host` | — | TTS host, used when `tts_uri` is absent. |
+| `tts_uri` | none | Wyoming TTS server URI, e.g. `tcp://host:10200`. |
+| `tts_host` | none | TTS host, used when `tts_uri` is absent. |
 | `tts_port` | `10200` | TTS port, paired with `tts_host`. |
-| `tts_voice` | — | Voice name passed to the TTS server. |
-| `lang` | — | Language of audio that states none, for all satellites. |
+| `tts_voice` | none | Voice name passed to the TTS server. |
+| `lang` | none | Language of audio that states none, for all satellites. |
 | `timeout` | `60` | Seconds that one request to a Wyoming server can take. |
 
 Give each server either a full `*_uri` or a `*_host` (the port then defaults to
 the standard Wyoming port). A URI takes precedence over host and port. With no
-ASR server configured, speech-to-text is disabled and logged; with no TTS server,
+ASR server configured, speech-to-text is disabled and logged. With no TTS server,
 text-to-speech is disabled and logged.
 
 ## Language of the audio
@@ -67,7 +74,7 @@ the request then carries the language of the reply.
 ## Format
 
 The stream format is mono signed 16-bit PCM at 16 kHz. A binary payload states
-its own sample rate and width; another format is rejected rather than misread.
+its own sample rate and width. Another format is rejected rather than misread.
 
 ---
-[← Audio flow](audio_flow.md) · [Home](../README.md) · [Operations →](operations.md)
+[← Audio flow](audio_flow.md) · [Home](index.md) · [Operations →](operations.md)

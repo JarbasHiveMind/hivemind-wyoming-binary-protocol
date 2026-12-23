@@ -1,4 +1,11 @@
 # Audio Flow
+<!-- agent-hint
+covers: the audio modes, the segmentation and the Wyoming exchange
+source: hivemind_wyoming_binary_protocol/protocol.py, client.py
+generated: no
+verify: grep -q 'SILENCE_FLUSH_MS = 800' hivemind_wyoming_binary_protocol/protocol.py && grep -v '^verify:' docs/audio_flow.md | grep -q '800 ms'
+see: configuration.md
+-->
 
 The plugin implements `BinaryDataHandlerProtocol` from `hivemind-plugin-manager`.
 When a satellite sends a binary frame, `hivemind-core` dispatches it here based on
@@ -9,18 +16,18 @@ the `HiveMindBinaryPayloadType` tag. The speech backend is a pair of
 
 | Type | Handler | Description |
 |---|---|---|
-| Microphone audio chunks | `handle_microphone_input()` | Continuous raw PCM; buffered and segmented, then transcribed. |
-| STT transcription request | `handle_stt_transcribe_request()` | One-shot; returns `recognizer_loop:transcribe.response`. |
-| STT handle request | `handle_stt_handle_request()` | One-shot; injects `recognizer_loop:utterance` into the agent. |
+| Microphone audio chunks | `handle_microphone_input()` | Continuous raw PCM. Buffered and segmented, then transcribed. |
+| STT transcription request | `handle_stt_transcribe_request()` | One-shot. Returns `recognizer_loop:transcribe.response`. |
+| STT handle request | `handle_stt_handle_request()` | One-shot. Injects `recognizer_loop:utterance` into the agent. |
 
 ## Outbound flows (triggered by agent bus events)
 
 | Bus event | Handler | Description |
 |---|---|---|
-| `speak:synth` | `handle_speak_synth()` | Synthesize TTS; send a binary WAV frame to the satellite. |
-| `speak:b64_audio` | `handle_speak_b64()` | Synthesize TTS; send base64 WAV as a bus message. |
-| `recognizer_loop:b64_audio` | `handle_audio_b64()` | Transcribe base64 PCM; emit an utterance on the agent bus. Without a transcript, answer the satellite. |
-| `recognizer_loop:b64_transcribe` | `handle_transcribe_b64()` | Transcribe base64 PCM; reply with the transcript. |
+| `speak:synth` | `handle_speak_synth()` | Synthesize TTS. Send a binary WAV frame to the satellite. |
+| `speak:b64_audio` | `handle_speak_b64()` | Synthesize TTS. Send base64 WAV as a bus message. |
+| `recognizer_loop:b64_audio` | `handle_audio_b64()` | Transcribe base64 PCM. Emit an utterance on the agent bus. Without a transcript, answer the satellite. |
+| `recognizer_loop:b64_transcribe` | `handle_transcribe_b64()` | Transcribe base64 PCM. Reply with the transcript. |
 
 ## Microphone stream
 
@@ -40,7 +47,7 @@ satellite mic → RAW_AUDIO frames → hivemind-core
 A raw microphone stream carries no turn boundaries, and this plugin runs no OVOS
 listener and no VAD model. Frames are accumulated per peer and segmented by
 amplitude: the mean absolute amplitude of each frame is compared with a silence
-threshold; once speech is seen, a run of trailing silence (`SILENCE_FLUSH_MS`,
+threshold. Once speech is seen, a run of trailing silence (`SILENCE_FLUSH_MS`,
 about 800 ms) ends the utterance and the buffer is sent to the ASR server. Speech
 longer than 30 seconds is sent in parts. Silence before the speech is not sent,
 except its last second. A satellite that runs its own voice
@@ -133,7 +140,7 @@ satellite, at most eight, and each one can take `timeout` seconds. Set a short
 `timeout` when one server has many satellites. Speech in a microphone stream does not have this guarantee.
 
 An `Error` event, a connection failure, a request longer than `timeout` or a missing
-Transcript gives a logged error. At most eight requests of one satellite wait; the
+Transcript gives a logged error. At most eight requests of one satellite wait. The
 next one fails at once.
 
 ## What the satellite receives
@@ -155,4 +162,4 @@ The `file_name` of a `TTS_AUDIO` frame comes from the audio content, so two
 different replies have different names.
 
 ---
-[Home](../README.md) · [Configuration →](configuration.md)
+[Home](index.md) · [Configuration →](configuration.md)
