@@ -53,7 +53,8 @@ hivemind-core add-client --name my-satellite --allow recognizer_loop:utterance -
 
 On the satellite computer, with Python 3.11 or later, install it with a microphone plugin and a
 voice activity plugin. The ALSA plugin compiles a package, so the computer needs a C compiler and
-the ALSA headers (`build-essential` and `libasound2-dev` on Debian).
+the ALSA headers (`build-essential`, `python3-dev` and
+`libasound2-dev` on Debian).
 
 The command `hivemind-mic-sat` reads the identity that `set-identity` saves:
 

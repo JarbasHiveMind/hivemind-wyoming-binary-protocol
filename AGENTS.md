@@ -19,6 +19,6 @@ uv pip install --python .venv/bin/python --prerelease=allow -e ".[test]" hivemin
 
 ## Rules
 
-- The messages to the satellite are the same as those of `hivemind-audio-binary-protocol`.
+- The transcript, error and speech messages to the satellite are the same as those of `hivemind-audio-binary-protocol`.
 - Change the configuration keys and `docs/configuration.md` together.
 - Do not edit `version.py`.

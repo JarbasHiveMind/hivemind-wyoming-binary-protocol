@@ -76,7 +76,8 @@ You need:
 
 5. On the satellite computer, with Python 3.11 or later, install
    [hivemind-mic-satellite](https://github.com/JarbasHiveMind/hivemind-mic-satellite) with a
-   microphone plugin and a voice activity plugin, save the identity, and start it:
+   microphone plugin and a voice activity plugin, save the identity, and start it. The ALSA plugin
+   needs a C compiler and some headers, see [Operations](docs/operations.md):
 
    ```bash
    pip install --pre hivemind-mic-satellite ovos-microphone-plugin-alsa ovos-vad-plugin-silero
