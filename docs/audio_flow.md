@@ -19,7 +19,7 @@ the `HiveMindBinaryPayloadType` tag. The speech backend is a pair of
 |---|---|---|
 | `speak:synth` | `handle_speak_synth()` | Synthesize TTS; send a binary WAV frame to the satellite. |
 | `speak:b64_audio` | `handle_speak_b64()` | Synthesize TTS; send base64 WAV as a bus message. |
-| `recognizer_loop:b64_audio` | `handle_audio_b64()` | Transcribe base64 PCM; emit an utterance on the agent bus. |
+| `recognizer_loop:b64_audio` | `handle_audio_b64()` | Transcribe base64 PCM; emit an utterance on the agent bus. Without a transcript, answer the satellite. |
 | `recognizer_loop:b64_transcribe` | `handle_transcribe_b64()` | Transcribe base64 PCM; reply with the transcript. |
 
 ## Microphone stream

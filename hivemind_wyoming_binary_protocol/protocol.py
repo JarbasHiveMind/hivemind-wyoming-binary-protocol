@@ -459,13 +459,17 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
                 msg = message.forward("recognizer_loop:utterance",
                                       {"utterances": [u[0] for u in transcriptions],
                                        "lang": lang})
+                self.hm_protocol.agent_protocol.bus.emit(msg)
+                return
+            msg = message.reply("recognizer_loop:speech.recognition.unknown",
+                                {"error": "stt_failed"} if transcriptions is None else {})
+            if client is None:  # the audio came from the agent itself
+                self.hm_protocol.agent_protocol.bus.emit(msg)
             else:
-                msg = message.forward("recognizer_loop:speech.recognition.unknown",
-                                      {"error": "stt_failed"} if transcriptions is None else {})
-            self.hm_protocol.agent_protocol.bus.emit(msg)
+                client.send(HiveMessage(HiveMessageType.BUS, msg))
 
-        source = message.context.get("source")
-        self._submit(source if source in self.hm_protocol.clients else None,
+        client = self.hm_protocol.clients.get(message.context.get("source"))
+        self._submit(client.peer if client else None,
                      lambda: self.transcribe_b64_audio(message), reply)
 
     def handle_transcribe_b64(self, message: Message):
