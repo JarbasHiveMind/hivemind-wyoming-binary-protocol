@@ -23,7 +23,6 @@ from hivemind_bus_client.message import (
 from hivemind_plugin_manager.protocols import BinaryDataHandlerProtocol, ClientCallbacks
 from ovos_bus_client.message import Message
 from ovos_bus_client.util import get_message_lang
-from ovos_config import Configuration
 from ovos_utils.log import LOG
 
 from hivemind_wyoming_binary_protocol.client import (
@@ -157,9 +156,7 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
     tts_uri: str | None = None
     tts_voice: str | None = None
     timeout: float = DEFAULT_TIMEOUT
-    # of audio that states no language. Not the one of the session: a satellite
-    # declares "en-US" there when nobody chose a language
-    lang: str | None = None
+    lang: str | None = None  # of audio that states no language
     # peers streaming RAW_AUDIO in a format this node can not process; told once,
     # not once per chunk (a raw stream is continuous — a per-chunk refusal floods)
     refused_streams: set = field(default_factory=set)
@@ -186,7 +183,7 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
         self.tts_uri = self.tts_uri or _uri("tts")
         self.tts_voice = self.tts_voice or self.config.get("tts_voice")
         self.timeout = self.config.get("timeout", self.timeout)
-        self.lang = self.lang or self.config.get("lang") or Configuration()["lang"]
+        self.lang = self.lang or self.config.get("lang")
 
         if not self.asr_uri:
             LOG.warning("No Wyoming ASR server configured (asr_uri / asr_host); "
@@ -360,7 +357,18 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
         if not buf or not buf.frames:
             return
         self._transcribe_and_inject(bytes(buf.frames), buf.sample_rate,
-                                    buf.sample_width, self.lang, client)
+                                    buf.sample_width,
+                                    self._audio_lang(None, client.sess.lang), client)
+
+    def _audio_lang(self, requested: Any, session_lang: str) -> str:
+        """The language of the request, else of the configuration, else of the session.
+
+        The session comes last: a satellite declares "en-US" there when nobody
+        chose a language.
+        """
+        if requested and isinstance(requested, str):
+            return requested
+        return self.lang or session_lang
 
     def _transcribe_and_inject(self, pcm: bytes, sample_rate: int, sample_width: int,
                                lang: str, client: "HiveMindClientConnection",
@@ -405,7 +413,7 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
         if not _is_supported_audio_format(sample_rate, sample_width):
             self._reject_audio_format(sample_rate, sample_width, client)
             return
-        lang = lang or self.lang
+        lang = self._audio_lang(lang, client.sess.lang)
 
         def reply(text: str | None) -> None:
             transcriptions = [(text, 1.0)] if text else []
@@ -431,7 +439,7 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
             self._reject_audio_format(sample_rate, sample_width, client)
             return
         self._transcribe_and_inject(bin_data, sample_rate, sample_width,
-                                    lang or self.lang, client, wait=True)
+                                    self._audio_lang(lang, client.sess.lang), client, wait=True)
 
     # ── base64 STT/TTS over the OVOS bus ──────────────────────────────────
     def transcribe_b64_audio(self, message: Message) -> list[tuple[str, float]] | None:
@@ -441,7 +449,7 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
         The ``sample_rate`` and ``sample_width`` fields of the message override it.
         """
         b64audio = message.data["audio"]
-        lang = message.data.get("lang") or self.lang
+        lang = self._audio_lang(message.data.get("lang"), get_message_lang(message))
         sample_rate = message.data.get("sample_rate", SAMPLE_RATE)
         sample_width = message.data.get("sample_width", SAMPLE_WIDTH)
         pcm = pybase64.b64decode(b64audio)
@@ -457,7 +465,7 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
         return pybase64.b64encode(wav).decode("utf-8")
 
     def handle_audio_b64(self, message: Message):
-        lang = message.data.get("lang") or self.lang
+        lang = self._audio_lang(message.data.get("lang"), get_message_lang(message))
 
         def reply(transcriptions: list[tuple[str, float]] | None) -> None:
             if transcriptions:
@@ -484,7 +492,8 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
 
         def reply(transcriptions: list[tuple[str, float]] | None) -> None:
             msg = message.reply("recognizer_loop:b64_transcribe.response",
-                                {"lang": message.data.get("lang") or self.lang,
+                                {"lang": self._audio_lang(
+                                    message.data.get("lang"), get_message_lang(message)),
                                  "transcriptions": transcriptions or []})
             if transcriptions is None:
                 msg.data["error"] = "stt_failed"

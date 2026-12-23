@@ -27,7 +27,7 @@ The plugin is configured under the `binary_protocol` key in
 | `tts_host` | — | TTS host, used when `tts_uri` is absent. |
 | `tts_port` | `10200` | TTS port, paired with `tts_host`. |
 | `tts_voice` | — | Voice name passed to the TTS server. |
-| `lang` | the `lang` of `mycroft.conf` | Language of audio that states none. |
+| `lang` | — | Language of audio that states none, for all satellites. |
 | `timeout` | `60` | Seconds that one request to a Wyoming server can take. |
 
 Give each server either a full `*_uri` or a `*_host` (the port then defaults to
@@ -37,17 +37,25 @@ text-to-speech is disabled and logged.
 
 ## Language of the audio
 
-The ASR server gets the `lang` of the request. A microphone stream and a request
-without `lang` use the `lang` key of the plugin. The answer and the utterance
-carry the same language. For Portuguese, set:
+Speech-to-text uses the first of these languages:
+
+1. the `lang` of the request
+2. the `lang` key of the plugin
+3. the language that the satellite declares in its session
+
+A satellite declares `en-US` when nobody chose a language. When your satellites
+speak one other language, set the key:
 
 ```json
 {"lang": "pt-PT"}
 ```
 
-A satellite declares `en-US` in its session when nobody chose a language. For
-this reason, speech-to-text does not use the language of the session.
-Text-to-speech uses it when the message has no `lang`.
+When your satellites speak more than one language, do not set the key. Set `lang`
+in `mycroft.conf` on each satellite.
+
+A microphone stream has no field for a language, so it uses the key or the
+session. The answer and the utterance carry the language that was used.
+Text-to-speech does not use the key.
 
 ## Choosing a voice
 

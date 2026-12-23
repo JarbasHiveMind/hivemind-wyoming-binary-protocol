@@ -307,19 +307,28 @@ def answer_languages(node):
 
 
 @pytest.mark.parametrize("path", STT_REQUESTS)
-@pytest.mark.parametrize("asked, used", [("de-DE", "de-DE"), (None, "pt-pt")])
-def test_audio_has_the_language_of_the_request_or_of_the_node(node, path, asked, used):
+@pytest.mark.parametrize("asked, configured, used", [
+    ("de-DE", "pt-pt", "de-DE"),
+    (None, "pt-pt", "pt-pt"),
+    (None, None, "en-US"),
+    (5, "pt-pt", "pt-pt"),
+])
+def test_the_language_of_audio(node, path, asked, configured, used):
+    node.lang = configured
     STT_REQUESTS[path](node, asked)
     wait_for(lambda: answer_languages(node))
     assert Handler.requests[0][0] == used
     assert answer_languages(node) == [used]
 
 
-def test_the_default_language_is_the_one_of_ovos(monkeypatch):
-    monkeypatch.setattr("hivemind_wyoming_binary_protocol.protocol.Configuration",
-                        lambda: {"lang": "nl-NL"})
-    protocol = WyomingBinaryProtocol(agent_protocol=SimpleNamespace(bus=FakeBus()))
-    assert protocol.lang == "nl-NL"
+@pytest.mark.parametrize("configured, used", [("pt-pt", "pt-pt"), (None, "en-US")])
+def test_the_language_of_a_microphone_stream(node, configured, used):
+    node.lang = configured
+    node.handle_microphone_input(SPEECH, 16000, 2, node.client)
+    node.handle_record_end(request("recognizer_loop:record_end"))
+    wait_for(lambda: len(answer_languages(node)) == 2)
+    assert Handler.requests[0][0] == used
+    assert answer_languages(node) == [used, used]
 
 
 def test_the_tts_server_gets_the_language(node):
