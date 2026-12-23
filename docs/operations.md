@@ -73,7 +73,7 @@ checks the transcript — a real audio round trip, no HiveMind topology needed.
   in the Wyoming servers.
 - Segmentation buffers audio per peer in memory until end-of-utterance, capped at
   30 seconds. A satellite that ends turns with `record_end` keeps buffers small.
-- Scale by scaling the Wyoming servers. Several hubs and satellites can share one
+- Scale by scaling the Wyoming servers. Several HiveMind servers and satellites can share one
   faster-whisper / Piper pair.
 
 ## Authoring a binary protocol plugin

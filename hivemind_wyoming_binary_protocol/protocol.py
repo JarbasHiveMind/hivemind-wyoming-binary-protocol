@@ -5,6 +5,7 @@ A drop-in alternative to ``hivemind-audio-binary-protocol``: the same
 with a `Wyoming <https://github.com/rhasspy/wyoming>`_ ASR server and TTS server
 in place of the OVOS plugins.
 """
+import hashlib
 import io
 import threading
 import wave
@@ -268,7 +269,9 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
     # ── Wyoming backends ──────────────────────────────────────────────────
     def transcribe(self, pcm: bytes, sample_rate: int, sample_width: int,
                    lang: str | None) -> str | None:
-        """Transcribe raw PCM via the Wyoming ASR server. None on failure or without words.
+        """Transcribe raw PCM via the Wyoming ASR server.
+
+        None on failure, an empty string for audio without words.
 
         Every audio path uses this method, so it is the one place that refuses
         a container.
@@ -289,7 +292,7 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
             return None
         text = wyoming_transcribe(self.asr_uri, pcm, sample_rate, sample_width,
                                   SAMPLE_CHANNELS, lang, timeout=self.timeout)
-        return (text or "").strip(" '\"\n") or None
+        return None if text is None else text.strip(" '\"\n")
 
     def synthesize(self, utterance: str, lang: str | None = None) -> bytes | None:
         """Synthesize ``utterance`` via the Wyoming TTS server as WAV bytes."""
@@ -362,12 +365,15 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
             if text:
                 m = Message("recognizer_loop:utterance",
                             {"utterances": [text], "lang": lang})
+                if not wait:  # the sender of a stream does not know what was heard
+                    client.send(HiveMessage(HiveMessageType.BUS, payload=m))
                 self.hm_protocol.handle_inject_agent_msg(m, client)
             else:
                 LOG.info(f"No transcript for client: {client.peer}")
                 client.send(HiveMessage(
                     HiveMessageType.BUS,
-                    payload=Message("recognizer_loop:speech.recognition.unknown")))
+                    payload=Message("recognizer_loop:speech.recognition.unknown",
+                                    {"error": "stt_failed"} if text is None else {})))
 
         self._submit(client.peer,
                      lambda: self.transcribe(pcm, sample_rate, sample_width, lang), reply, wait)
@@ -400,6 +406,8 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
             transcriptions = [(text, 1.0)] if text else []
             m = Message("recognizer_loop:transcribe.response",
                         {"transcriptions": transcriptions, "lang": lang})
+            if text is None:
+                m.data["error"] = "stt_failed"
             client.send(HiveMessage(HiveMessageType.BUS, payload=m))
 
         self._submit(client.peer,
@@ -421,8 +429,8 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
                                     lang or client.sess.lang, client, wait=True)
 
     # ── base64 STT/TTS over the OVOS bus ──────────────────────────────────
-    def transcribe_b64_audio(self, message: Message) -> list[tuple[str, float]]:
-        """Transcribe the base64 audio field of an STT bus message.
+    def transcribe_b64_audio(self, message: Message) -> list[tuple[str, float]] | None:
+        """Transcribe the base64 audio field of an STT bus message. None on failure.
 
         The field carries headerless PCM, by default mono signed 16-bit at 16 kHz.
         The ``sample_rate`` and ``sample_width`` fields of the message override it.
@@ -433,6 +441,8 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
         sample_width = message.data.get("sample_width", SAMPLE_WIDTH)
         pcm = pybase64.b64decode(b64audio)
         text = self.transcribe(pcm, sample_rate, sample_width, lang)
+        if text is None:
+            return None
         return [(text, 1.0)] if text else []
 
     def get_b64_tts(self, message: Message) -> str | None:
@@ -450,7 +460,8 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
                                       {"utterances": [u[0] for u in transcriptions],
                                        "lang": lang})
             else:
-                msg = message.forward("recognizer_loop:speech.recognition.unknown")
+                msg = message.forward("recognizer_loop:speech.recognition.unknown",
+                                      {"error": "stt_failed"} if transcriptions is None else {})
             self.hm_protocol.agent_protocol.bus.emit(msg)
 
         source = message.context.get("source")
@@ -466,6 +477,8 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
             msg = message.reply("recognizer_loop:b64_transcribe.response",
                                 {"lang": get_message_lang(message),
                                  "transcriptions": transcriptions or []})
+            if transcriptions is None:
+                msg.data["error"] = "stt_failed"
             if msg.context.get("destination") is None:
                 msg.context["destination"] = "skills"
             client.send(HiveMessage(HiveMessageType.BUS, msg))
@@ -502,7 +515,9 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
             client.send(HiveMessage(HiveMessageType.BINARY,
                                     payload=wav,
                                     metadata={"lang": lang,
-                                              "file_name": "tts.wav",
+                                              # the satellite saves the audio
+                                              # under this name and plays it later
+                                              "file_name": f"{hashlib.md5(wav).hexdigest()}.wav",
                                               "utterance": utterance},
                                     bin_type=HiveMindBinaryPayloadType.TTS_AUDIO))
 

@@ -44,8 +44,9 @@ class Handler(AsyncEventHandler):
         elif Synthesize.is_type(event.type):
             voice = Synthesize.from_event(event).voice
             self.requests.append((voice.name, voice.language) if voice else None)
+            audio = SPEECH * len(Synthesize.from_event(event).text)
             await self.answer(AudioStart(rate=16000, width=2, channels=1),
-                              AudioChunk(rate=16000, width=2, channels=1, audio=SPEECH),
+                              AudioChunk(rate=16000, width=2, channels=1, audio=audio),
                               AudioStop())
         return True
 
@@ -319,13 +320,15 @@ def test_a_blank_transcript_is_not_an_utterance(node, monkeypatch, text):
     wait_for(lambda: len(node.client.sent) == 2)
     node.hm_protocol.handle_inject_agent_msg.assert_not_called()
     assert bus_types(node.client)[0] == "recognizer_loop:speech.recognition.unknown"
-    assert node.client.sent[1].payload.data["transcriptions"] == []
+    assert node.client.sent[0].payload.data == {}
+    assert node.client.sent[1].payload.data == {"transcriptions": [], "lang": "pt-pt"}
 
 
 def test_malformed_b64_audio_gets_an_answer(node):
-    node.handle_transcribe_b64(request("recognizer_loop:b64_transcribe", audio="a"))
+    node.handle_transcribe_b64(request("recognizer_loop:b64_transcribe", audio="a", lang="pt-PT"))
     wait_for(lambda: node.client.sent)
-    assert node.client.sent[0].payload.data["transcriptions"] == []
+    assert node.client.sent[0].payload.data == {
+        "transcriptions": [], "lang": "pt-PT", "error": "stt_failed"}
 
 
 def test_failed_b64_audio_emits_no_utterance(node, monkeypatch):
@@ -333,6 +336,18 @@ def test_failed_b64_audio_emits_no_utterance(node, monkeypatch):
     node.handle_audio_b64(request("recognizer_loop:b64_audio", audio=b64(SPEECH)))
     wait_for(lambda: node.bus_messages)
     assert [m.msg_type for m in node.bus_messages] == ["recognizer_loop:speech.recognition.unknown"]
+    assert node.bus_messages[0].data == {"error": "stt_failed"}
+
+
+def test_b64_audio_without_words_is_not_a_failure(node, monkeypatch):
+    monkeypatch.setattr("hivemind_wyoming_binary_protocol.protocol.wyoming_transcribe",
+                        lambda *args, **kwargs: "")
+    node.handle_audio_b64(request("recognizer_loop:b64_audio", audio=b64(SPEECH)))
+    node.handle_transcribe_b64(
+        request("recognizer_loop:b64_transcribe", audio=b64(SPEECH), lang="pt-PT"))
+    wait_for(lambda: node.bus_messages and node.client.sent)
+    assert node.bus_messages[0].data == {}
+    assert node.client.sent[0].payload.data == {"transcriptions": [], "lang": "pt-PT"}
 
 
 @pytest.mark.parametrize("handler,data", [
@@ -345,3 +360,49 @@ def test_a_satellite_that_left_gets_no_answer(node, handler, data):
     getattr(node, handler)(request("any", **data))
     time.sleep(0.3)
     assert Handler.requests == []
+
+
+def test_a_failed_recognition_says_so(node, monkeypatch):
+    """A satellite tells a broken server from audio without words."""
+    monkeypatch.setattr(Handler, "behaviour", "error")
+    node.handle_stt_transcribe_request(SPEECH, 16000, 2, "pt-pt", node.client)
+    node.handle_stt_handle_request(SPEECH, 16000, 2, "pt-pt", node.client)
+    stream(node, *[SPEECH] * 5, *[SILENCE] * 8)
+    wait_for(lambda: len(node.client.sent) == 3)
+    assert [m.payload.data for m in node.client.sent] == [
+        {"transcriptions": [], "lang": "pt-pt", "error": "stt_failed"},
+        {"error": "stt_failed"},
+        {"error": "stt_failed"}]
+
+
+def test_a_refused_request_says_so(node, monkeypatch):
+    monkeypatch.setattr(Handler, "behaviour", "hang")
+    for _ in range(12):
+        node.handle_stt_transcribe_request(SPEECH, 16000, 2, "pt-pt", node.client)
+    # the refusals come at once, before the timeout of the request that runs
+    assert node.client.sent
+    assert {m.payload.data["error"] for m in node.client.sent} == {"stt_failed"}
+
+
+def test_each_reply_has_its_own_file_name(node, tmp_path):
+    """A satellite saves the audio under ``file_name`` and plays it later."""
+    for utterance in ("one", "three"):
+        node.handle_speak_synth(request("speak:synth", utterance=utterance))
+    wait_for(lambda: len(node.client.sent) == 2)
+    for message in node.client.sent:
+        (tmp_path / message.metadata["file_name"]).write_bytes(message.payload)
+    # a WAV header of 44 bytes, then 3200 bytes for each letter of the sentence
+    assert sorted(f.stat().st_size for f in tmp_path.glob("*.wav")) == [9644, 16044]
+
+
+def test_the_satellite_gets_the_utterance_of_its_stream(node):
+    stream(node, *[SPEECH] * 5, *[SILENCE] * 8)
+    wait_for(lambda: node.client.sent)
+    assert bus_types(node.client) == ["recognizer_loop:utterance"]
+    assert node.client.sent[0].payload.data == {"utterances": ["audio 41600"], "lang": "pt-pt"}
+
+
+def test_one_payload_for_the_agent_is_not_sent_back(node):
+    node.handle_stt_handle_request(SPEECH, 16000, 2, "pt-pt", node.client)
+    node.hm_protocol.handle_inject_agent_msg.assert_called_once()
+    assert node.client.sent == []
