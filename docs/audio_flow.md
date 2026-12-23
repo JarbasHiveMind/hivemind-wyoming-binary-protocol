@@ -95,7 +95,7 @@ would refuse real speech. A refused utterance costs more than an undetected
 container that no sender in the fleet produces.
 
 Nothing reads a format OUT of a header. HIVEMIND-AUDIO-1 §7 forbids it: "treat
-the payload bytes as self-describing, the tag and metadata are the only
+the payload bytes as self-describing — the tag and metadata are the only
 description". The rate and the width always come from the tag metadata or the
 message.
 

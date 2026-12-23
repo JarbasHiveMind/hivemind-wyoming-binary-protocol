@@ -14,8 +14,10 @@ server, and the satellite runs no speech models.
 
 ## Which binary plugin
 
-hivemind-core loads one binary protocol plugin. Both plugins send the same messages to a
-satellite.
+hivemind-core loads one binary protocol plugin. Both plugins send the
+transcripts, the errors and the speech to a satellite in the same messages. Only
+hivemind-audio-binary-protocol also sends the wake word, the start and end of a recording, and the
+listening sound.
 
 | You need | Choose |
 | :--- | :--- |
@@ -63,7 +65,7 @@ You need:
 3. Make the credentials of a satellite. The command shows an access key and a password:
 
    ```bash
-   hivemind-core add-client --name my-satellite --allow recognizer_loop:utterance --allow speak:b64_audio
+   hivemind-core add-client --name my-satellite --allow recognizer_loop:utterance --allow speak:synth
    ```
 
 4. Start the server. The log has the line `BinaryData protocol: WyomingBinaryProtocol`:

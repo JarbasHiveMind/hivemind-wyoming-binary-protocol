@@ -43,16 +43,18 @@ Make its credentials on the server. A client can send only the message types tha
 permission for:
 
 ```bash
-hivemind-core add-client --name my-satellite --allow recognizer_loop:utterance --allow speak:b64_audio
+hivemind-core add-client --name my-satellite --allow recognizer_loop:utterance --allow speak:synth
 ```
 
 | Type | Why the satellite needs it |
 | :--- | :--- |
 | `recognizer_loop:utterance` | the transcript of its audio goes to the agent in its name |
-| `speak:b64_audio` | the satellite asks for the audio of a reply |
+| `speak:synth` | the satellite asks for the audio of a reply. A satellite that is made with `prefer_b64=True` needs `speak:b64_audio` in its place |
 
 On the satellite computer, with Python 3.11 or later, install it with a microphone plugin and a
-voice activity plugin.
+voice activity plugin. The ALSA plugin compiles a package, so the computer needs a C compiler and
+the ALSA headers (`build-essential` and `libasound2-dev` on Debian).
+
 The command `hivemind-mic-sat` reads the identity that `set-identity` saves:
 
 ```bash
