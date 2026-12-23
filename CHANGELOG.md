@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.0a1](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/tree/0.2.0a1) (2026-12-23)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/compare/0.1.6a1...0.2.0a1)
+
+**Merged pull requests:**
+
+- feat: add a setting for the language of audio that states none [\#19](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/pull/19) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.1.6a1](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/tree/0.1.6a1) (2026-12-23)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/compare/0.1.5a1...0.1.6a1)
