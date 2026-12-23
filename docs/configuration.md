@@ -27,12 +27,35 @@ The plugin is configured under the `binary_protocol` key in
 | `tts_host` | — | TTS host, used when `tts_uri` is absent. |
 | `tts_port` | `10200` | TTS port, paired with `tts_host`. |
 | `tts_voice` | — | Voice name passed to the TTS server. |
+| `lang` | — | Language of audio that states none, for all satellites. |
 | `timeout` | `60` | Seconds that one request to a Wyoming server can take. |
 
 Give each server either a full `*_uri` or a `*_host` (the port then defaults to
 the standard Wyoming port). A URI takes precedence over host and port. With no
 ASR server configured, speech-to-text is disabled and logged; with no TTS server,
 text-to-speech is disabled and logged.
+
+## Language of the audio
+
+Speech-to-text uses the first of these languages:
+
+1. the `lang` of the request
+2. the `lang` key of the plugin
+3. the language that the satellite declares in its session
+
+A satellite declares `en-US` when nobody chose a language. When your satellites
+speak one other language, set the key:
+
+```json
+{"lang": "pt-PT"}
+```
+
+When your satellites speak more than one language, do not set the key. Set `lang`
+in `mycroft.conf` on each satellite.
+
+A microphone stream has no field for a language, so it uses the key or the
+session. The answer and the utterance carry the language that was used.
+Text-to-speech does not use the key.
 
 ## Choosing a voice
 

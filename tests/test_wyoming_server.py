@@ -95,7 +95,7 @@ def wait_for(condition, timeout=20):
     raise AssertionError("timeout")
 
 
-def make_client(peer="sat::1", lang="pt-pt"):
+def make_client(peer="sat::1", lang="en-US"):
     sent = []
     return SimpleNamespace(peer=peer, sess=SimpleNamespace(lang=lang), sent=sent, send=sent.append)
 
@@ -105,7 +105,7 @@ def node(server):
     """The plugin with one satellite, ``node.client``."""
     bus = FakeBus()
     protocol = WyomingBinaryProtocol(
-        config={"asr_uri": server, "tts_uri": server, "timeout": 2},
+        config={"asr_uri": server, "tts_uri": server, "timeout": 2, "lang": "pt-pt"},
         agent_protocol=SimpleNamespace(bus=bus))
     protocol.client = make_client()
     protocol.hm_protocol = MagicMock()
@@ -280,20 +280,55 @@ def test_record_end_keeps_speech_below_the_threshold(node):
 
 # ── language ──────────────────────────────────────────────────────────────
 
-def test_b64_audio_uses_the_language_of_the_session(node):
-    message = request("recognizer_loop:b64_transcribe", audio=b64(SPEECH))
-    message.context["session"] = {"session_id": "s", "lang": "de-de"}
-    node.handle_transcribe_b64(message)
-    wait_for(lambda: node.client.sent)
-    assert Handler.requests[0][0].lower() == "de-de"
-    assert node.client.sent[0].payload.data["lang"].lower() == "de-de"
+# A satellite declares a language in its session also when nobody chose one.
+
+STT_REQUESTS = {
+    "transcribe": lambda node, lang: node.handle_stt_transcribe_request(
+        SPEECH, 16000, 2, lang, node.client),
+    "handle": lambda node, lang: node.handle_stt_handle_request(
+        SPEECH, 16000, 2, lang, node.client),
+    "b64_transcribe": lambda node, lang: node.handle_transcribe_b64(b64_request(
+        "recognizer_loop:b64_transcribe", lang)),
+    "b64_audio": lambda node, lang: node.handle_audio_b64(b64_request(
+        "recognizer_loop:b64_audio", lang)),
+}
 
 
-def test_binary_audio_without_a_language_uses_the_one_of_the_satellite(node):
-    node.handle_stt_transcribe_request(SPEECH, 16000, 2, None, node.client)
-    wait_for(lambda: node.client.sent)
-    assert Handler.requests[0][0] == "pt-pt"
-    assert node.client.sent[0].payload.data["lang"] == "pt-pt"
+def b64_request(msg_type, lang):
+    message = request(msg_type, audio=b64(SPEECH), lang=lang)
+    message.context["session"] = {"session_id": "s", "lang": "en-US"}
+    return message
+
+
+def answer_languages(node):
+    injected = [call.args[0] for call in node.hm_protocol.handle_inject_agent_msg.call_args_list]
+    return [m.data["lang"] for m in
+            [m.payload for m in node.client.sent] + node.bus_messages + injected]
+
+
+@pytest.mark.parametrize("path", STT_REQUESTS)
+@pytest.mark.parametrize("asked, configured, used", [
+    ("de-DE", "pt-pt", "de-DE"),
+    (None, "pt-pt", "pt-pt"),
+    (None, None, "en-US"),
+    (5, "pt-pt", "pt-pt"),
+])
+def test_the_language_of_audio(node, path, asked, configured, used):
+    node.lang = configured
+    STT_REQUESTS[path](node, asked)
+    wait_for(lambda: answer_languages(node))
+    assert Handler.requests[0][0] == used
+    assert answer_languages(node) == [used]
+
+
+@pytest.mark.parametrize("configured, used", [("pt-pt", "pt-pt"), (None, "en-US")])
+def test_the_language_of_a_microphone_stream(node, configured, used):
+    node.lang = configured
+    node.handle_microphone_input(SPEECH, 16000, 2, node.client)
+    node.handle_record_end(request("recognizer_loop:record_end"))
+    wait_for(lambda: len(answer_languages(node)) == 2)
+    assert Handler.requests[0][0] == used
+    assert answer_languages(node) == [used, used]
 
 
 def test_the_tts_server_gets_the_language(node):
