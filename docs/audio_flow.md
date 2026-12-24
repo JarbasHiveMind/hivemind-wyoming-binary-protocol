@@ -20,7 +20,7 @@ the `HiveMindBinaryPayloadType` tag. The speech backend is a pair of
 | STT transcription request | `handle_stt_transcribe_request()` | One-shot. Returns `recognizer_loop:transcribe.response`. |
 | STT handle request | `handle_stt_handle_request()` | One-shot. Injects `recognizer_loop:utterance` into the agent. |
 
-## Outbound flows (triggered by agent bus events)
+## Audio requests in bus messages
 
 | Bus event | Handler | Description |
 |---|---|---|
@@ -28,6 +28,22 @@ the `HiveMindBinaryPayloadType` tag. The speech backend is a pair of
 | `speak:b64_audio` | `handle_speak_b64()` | Synthesize TTS. Send base64 WAV as a bus message. |
 | `recognizer_loop:b64_audio` | `handle_audio_b64()` | Transcribe base64 PCM. Emit an utterance on the agent bus. Without a transcript, answer the satellite. |
 | `recognizer_loop:b64_transcribe` | `handle_transcribe_b64()` | Transcribe base64 PCM. Reply with the transcript. |
+
+The OVOS services `ovos-dinkum-listener` and `ovos-audio` listen for some of these
+messages on the agent bus. `hivemind-core` offers each message of a satellite to
+`handle_agent_message()` first. The plugin takes the four requests, and they do not
+reach the agent bus. So the satellite gets one answer, also when a full OVOS runs on
+the same bus. A request that needs a Wyoming server that is not configured is left to
+the bus.
+
+The STT requests of one satellite run in order, on a thread of that satellite. The speech
+requests run in order on a second thread, so what the user says does not wait for the
+synthesis of a long answer. The transport does not wait. A message for the agent that the satellite sends after
+`recognizer_loop:b64_audio` can reach the agent before the utterance.
+
+A `hivemind-core` that does not offer messages emits the requests on the agent bus. The
+plugin also listens there, and it then answers a request that an OVOS service answers
+too.
 
 ## Microphone stream
 
@@ -128,20 +144,22 @@ open AsyncClient.from_uri(tts_uri)
 
 The concatenated PCM is wrapped in a WAV (RIFF) container before it is returned
 to the satellite, so the satellite receives the same audio shape the OVOS-backed
-sibling sends. Both exchanges run in short-lived connections, on one thread
-for each satellite, so a slow server does not hold the other satellites.
+sibling sends. Both exchanges run in short-lived connections, on two threads
+for each satellite (STT and speech), so a slow server does not hold the other satellites.
 
 There is one exception. When a satellite sends an utterance for the agent as one
 binary payload (`STT_AUDIO_HANDLE`), the transport waits until the utterance is on
 the agent bus. Messages from one satellite must reach the bus in the order received
 (HIVEMIND-BRIDGE-1 §6), so a stop cannot overtake the speech before it. The other
-satellites wait during this time. The wait includes the earlier requests of that
+satellites wait during this time. The wait includes the earlier STT requests of that
 satellite, at most eight, and each one can take `timeout` seconds. Set a short
 `timeout` when one server has many satellites. Speech in a microphone stream does not have this guarantee.
 
 An `Error` event, a connection failure, a request longer than `timeout` or a missing
-Transcript gives a logged error. At most eight requests of one satellite wait. The
-next one fails at once.
+Transcript gives a logged error. At most eight STT requests of one satellite wait. The
+next one fails at once. Speech requests have no limit on their number, because a long
+answer is one request for each sentence and a satellite drops a sentence that fails. The
+speech requests of one satellite that wait can use 16 MiB, and the next one fails at once.
 
 ## What the satellite receives
 
@@ -154,6 +172,8 @@ A failed recognition has `"error": "stt_failed"` in its answer:
 `recognizer_loop:speech.recognition.unknown`,
 `recognizer_loop:transcribe.response` or
 `recognizer_loop:b64_transcribe.response`. Audio without words has no `error` field.
+When the agent bus is down, `recognizer_loop:b64_audio` gets
+`recognizer_loop:speech.recognition.unknown` with `"error": "backend_unavailable"`.
 
 A failed synthesis gives `speak:synth.error` for `speak:synth`, and a null `audio`
 field in `speak:b64_audio.response` for `speak:b64_audio`.

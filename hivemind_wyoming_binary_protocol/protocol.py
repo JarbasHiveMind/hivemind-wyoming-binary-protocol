@@ -11,7 +11,7 @@ import threading
 import wave
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from queue import Full, Queue
+from queue import Queue
 from typing import TYPE_CHECKING, Any, TypeVar
 
 import pybase64
@@ -50,7 +50,11 @@ BYTES_PER_SECOND = SAMPLE_RATE * SAMPLE_WIDTH
 MAX_UTTERANCE_BYTES = 30 * BYTES_PER_SECOND  # longer speech is sent in parts
 PRE_SPEECH_BYTES = BYTES_PER_SECOND  # silence kept before the speech
 
-MAX_WAITING_REQUESTS = 8  # of one satellite; the next one fails at once
+MAX_WAITING_STT = 8  # requests of one satellite; the next one fails at once
+# Size of the speech requests of one satellite that may wait; the next one fails
+# at once. A long answer is one request for each sentence, and a satellite drops
+# a sentence that fails, so their number has no limit.
+MAX_WAITING_SPEECH_BYTES = 16 * 1024 * 1024
 
 T = TypeVar("T")
 
@@ -114,26 +118,37 @@ class _StreamBuffer:
 
 
 class _Worker:
-    """Runs the requests of one satellite in order, on a daemon thread."""
+    """Runs the STT or the speech requests of one satellite in order, on a daemon thread."""
 
-    def __init__(self) -> None:
-        self.jobs: Queue[Callable[[], None] | None] = Queue(MAX_WAITING_REQUESTS)
+    def __init__(self, limit: int) -> None:
+        self.limit = limit  # of the sizes of the jobs that wait
+        self.jobs: Queue[tuple[Callable[[], None] | None, int]] = Queue()
+        self.waiting = 0
+        self.lock = threading.Lock()
         self.stopped = False
         threading.Thread(target=self._run, name="wyoming-request", daemon=True).start()
+
+    def submit(self, job: Callable[[], None], size: int) -> bool:
+        """Queue ``job``, or return False when too much waits."""
+        with self.lock:
+            if self.waiting and self.waiting + size > self.limit:
+                return False
+            self.waiting += size
+            self.jobs.put((job, size))
+        return True
 
     def stop(self) -> None:
         """End the thread, without the jobs that wait."""
         self.stopped = True
-        try:
-            self.jobs.put_nowait(None)
-        except Full:  # the thread sees ``stopped`` at the next job
-            pass
+        self.jobs.put((None, 0))
 
     def _run(self) -> None:
         while True:
-            job = self.jobs.get()
+            job, size = self.jobs.get()
             if self.stopped:
                 return
+            with self.lock:
+                self.waiting -= size
             try:
                 job()
             except Exception:  # noqa: BLE001 - one bad request must not end the thread
@@ -206,7 +221,9 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
 
             self.callbacks.on_disconnect = wrapper
 
-        # bus-driven audio flows, same event names as the OVOS plugin
+        # bus-driven audio flows, same event names as the OVOS plugin. The agent
+        # can send them, and a hivemind-core that does not call
+        # handle_agent_message sends the ones of the satellites here
         bus = self.agent_protocol.bus
         bus.on("recognizer_loop:b64_audio", self.handle_audio_b64)
         bus.on("recognizer_loop:b64_transcribe", self.handle_transcribe_b64)
@@ -219,22 +236,28 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
         self.refused_streams.discard(client.peer)
         self.buffers.pop(client.peer, None)
         with self.workers_lock:
-            worker = self.workers.pop(client.peer, None)
-        if worker is not None:
-            worker.stop()
+            workers = [self.workers.pop((client.peer, speech), None) for speech in (True, False)]
+        for worker in workers:
+            if worker is not None:
+                worker.stop()
 
     def _submit(self, peer: str | None, request: Callable[[], T],
-                reply: Callable[[T | None], None], wait: bool = False) -> None:
-        """Run ``request`` on the thread of ``peer`` and give its result to ``reply``.
+                reply: Callable[[T | None], None], wait: bool = False,
+                speech_bytes: int = 0) -> None:
+        """Run ``request`` on a thread of ``peer`` and give its result to ``reply``.
 
         ``reply`` gets None when the request raises, and at once when too many
         requests of the peer wait.
         With ``wait``, the call returns after ``reply``.
+        ``speech_bytes`` is the size of a speech request. Speech has its own
+        thread, so that what the user says does not wait for a long answer.
         """
         with self.workers_lock:
-            worker = self.workers.get(peer)
+            key = (peer, bool(speech_bytes))
+            worker = self.workers.get(key)
             if worker is None:
-                worker = self.workers[peer] = _Worker()
+                worker = self.workers[key] = _Worker(
+                    MAX_WAITING_SPEECH_BYTES if speech_bytes else MAX_WAITING_STT)
 
         done = threading.Event()
 
@@ -250,9 +273,7 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
             finally:
                 done.set()
 
-        try:
-            worker.jobs.put_nowait(job)
-        except Full:
+        if not worker.submit(job, speech_bytes or 1):
             LOG.error(f"Too many Wyoming requests wait for {peer}, dropping one")
             reply(None)
             return
@@ -442,6 +463,25 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
                                     self._audio_lang(lang, client.sess.lang), client, wait=True)
 
     # ── base64 STT/TTS over the OVOS bus ──────────────────────────────────
+    def handle_agent_message(self, message: Message,
+                             client: "HiveMindClientConnection") -> bool:
+        """Take the audio requests of a satellite off the agent bus.
+
+        An OVOS service on the same bus then does not answer them too. A request
+        that needs a server that is not configured is left to the bus.
+        """
+        if self.asr_uri and message.msg_type == "recognizer_loop:b64_audio":
+            self.handle_audio_b64(message)
+        elif self.asr_uri and message.msg_type == "recognizer_loop:b64_transcribe":
+            self.handle_transcribe_b64(message)
+        elif self.tts_uri and message.msg_type == "speak:b64_audio":
+            self.handle_speak_b64(message)
+        elif self.tts_uri and message.msg_type == "speak:synth":
+            self.handle_speak_synth(message)
+        else:
+            return False
+        return True
+
     def transcribe_b64_audio(self, message: Message) -> list[tuple[str, float]] | None:
         """Transcribe the base64 audio field of an STT bus message. None on failure.
 
@@ -472,10 +512,20 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
                 msg = message.forward("recognizer_loop:utterance",
                                       {"utterances": [u[0] for u in transcriptions],
                                        "lang": lang})
-                self.hm_protocol.agent_protocol.bus.emit(msg)
-                return
-            msg = message.reply("recognizer_loop:speech.recognition.unknown",
-                                {"error": "stt_failed"} if transcriptions is None else {})
+                if client is None:
+                    self.hm_protocol.agent_protocol.bus.emit(msg)
+                    return
+                try:
+                    bus = self.hm_protocol.get_bus(client)
+                except ConnectionError as e:
+                    LOG.error(f"Can not give the utterance of {client.peer} to the agent: {e}")
+                    error = {"error": "backend_unavailable"}
+                else:
+                    bus.emit(msg)
+                    return
+            else:
+                error = {"error": "stt_failed"} if transcriptions is None else {}
+            msg = message.reply("recognizer_loop:speech.recognition.unknown", error)
             if client is None:  # the audio came from the agent itself
                 self.hm_protocol.agent_protocol.bus.emit(msg)
             else:
@@ -515,7 +565,8 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
                 msg.context["destination"] = "audio"
             client.send(HiveMessage(HiveMessageType.BUS, msg))
 
-        self._submit(client.peer, lambda: self.get_b64_tts(message), reply)
+        self._submit(client.peer, lambda: self.get_b64_tts(message), reply,
+                     speech_bytes=len(message.serialize()))
 
     def handle_speak_synth(self, message: Message):
         client = self._source_client(message)
@@ -539,4 +590,5 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
                                               "utterance": utterance},
                                     bin_type=HiveMindBinaryPayloadType.TTS_AUDIO))
 
-        self._submit(client.peer, lambda: self.synthesize(utterance, lang), reply)
+        self._submit(client.peer, lambda: self.synthesize(utterance, lang), reply,
+                     speech_bytes=len(message.serialize()))
