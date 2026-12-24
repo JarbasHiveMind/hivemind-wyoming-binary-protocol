@@ -11,4 +11,6 @@ jobs:
       # Without test_path the reusable workflow skips its Run Tests step
       # entirely (it is gated on `inputs.test_path != ''`) and still reports
       # success, so this job built and installed the wheel and ran no test.
+      # the test extra carries hivescope, which the end-to-end tests import
+      install_extras: 'test'
       test_path: 'tests'
