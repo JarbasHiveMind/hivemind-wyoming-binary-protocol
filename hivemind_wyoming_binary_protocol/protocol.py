@@ -206,7 +206,9 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
 
             self.callbacks.on_disconnect = wrapper
 
-        # bus-driven audio flows, same event names as the OVOS plugin
+        # bus-driven audio flows, same event names as the OVOS plugin. The agent
+        # can send them, and a hivemind-core that does not call
+        # handle_agent_message sends the ones of the satellites here
         bus = self.agent_protocol.bus
         bus.on("recognizer_loop:b64_audio", self.handle_audio_b64)
         bus.on("recognizer_loop:b64_transcribe", self.handle_transcribe_b64)
@@ -442,6 +444,25 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
                                     self._audio_lang(lang, client.sess.lang), client, wait=True)
 
     # ── base64 STT/TTS over the OVOS bus ──────────────────────────────────
+    def handle_agent_message(self, message: Message,
+                             client: "HiveMindClientConnection") -> bool:
+        """Take the audio requests of a satellite off the agent bus.
+
+        An OVOS service on the same bus then does not answer them too. A request
+        that needs a server that is not configured is left to the bus.
+        """
+        if self.asr_uri and message.msg_type == "recognizer_loop:b64_audio":
+            self.handle_audio_b64(message)
+        elif self.asr_uri and message.msg_type == "recognizer_loop:b64_transcribe":
+            self.handle_transcribe_b64(message)
+        elif self.tts_uri and message.msg_type == "speak:b64_audio":
+            self.handle_speak_b64(message)
+        elif self.tts_uri and message.msg_type == "speak:synth":
+            self.handle_speak_synth(message)
+        else:
+            return False
+        return True
+
     def transcribe_b64_audio(self, message: Message) -> list[tuple[str, float]] | None:
         """Transcribe the base64 audio field of an STT bus message. None on failure.
 
@@ -472,10 +493,20 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
                 msg = message.forward("recognizer_loop:utterance",
                                       {"utterances": [u[0] for u in transcriptions],
                                        "lang": lang})
-                self.hm_protocol.agent_protocol.bus.emit(msg)
-                return
-            msg = message.reply("recognizer_loop:speech.recognition.unknown",
-                                {"error": "stt_failed"} if transcriptions is None else {})
+                if client is None:
+                    self.hm_protocol.agent_protocol.bus.emit(msg)
+                    return
+                try:
+                    bus = self.hm_protocol.get_bus(client)
+                except ConnectionError as e:
+                    LOG.error(f"Can not give the utterance of {client.peer} to the agent: {e}")
+                    error = {"error": "backend_unavailable"}
+                else:
+                    bus.emit(msg)
+                    return
+            else:
+                error = {"error": "stt_failed"} if transcriptions is None else {}
+            msg = message.reply("recognizer_loop:speech.recognition.unknown", error)
             if client is None:  # the audio came from the agent itself
                 self.hm_protocol.agent_protocol.bus.emit(msg)
             else:

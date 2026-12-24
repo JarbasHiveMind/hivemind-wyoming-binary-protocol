@@ -8,7 +8,7 @@ description = "Wyoming-backed audio binary protocol for HiveMind"
 readme = "README.md"
 authors = [{ name = "jarbasAI", email = "jarbasai@mailfence.com" }]
 license = "Apache-2.0"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 keywords = ["hivemind", "wyoming", "audio", "binary", "protocol", "plugin"]
 dynamic = ["version"]
 dependencies = [
@@ -25,6 +25,8 @@ Homepage = "https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol"
 test = [
     "pytest",
     "pytest-cov",
+    # in-process hivemind-core with a satellite, for the end-to-end tests
+    "hivescope>=0.8.6a1",
 ]
 
 [project.entry-points."hivemind.binary.protocol"]

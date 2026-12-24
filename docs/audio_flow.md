@@ -20,7 +20,7 @@ the `HiveMindBinaryPayloadType` tag. The speech backend is a pair of
 | STT transcription request | `handle_stt_transcribe_request()` | One-shot. Returns `recognizer_loop:transcribe.response`. |
 | STT handle request | `handle_stt_handle_request()` | One-shot. Injects `recognizer_loop:utterance` into the agent. |
 
-## Outbound flows (triggered by agent bus events)
+## Audio requests in bus messages
 
 | Bus event | Handler | Description |
 |---|---|---|
@@ -28,6 +28,21 @@ the `HiveMindBinaryPayloadType` tag. The speech backend is a pair of
 | `speak:b64_audio` | `handle_speak_b64()` | Synthesize TTS. Send base64 WAV as a bus message. |
 | `recognizer_loop:b64_audio` | `handle_audio_b64()` | Transcribe base64 PCM. Emit an utterance on the agent bus. Without a transcript, answer the satellite. |
 | `recognizer_loop:b64_transcribe` | `handle_transcribe_b64()` | Transcribe base64 PCM. Reply with the transcript. |
+
+The OVOS services `ovos-dinkum-listener` and `ovos-audio` listen for some of these
+messages on the agent bus. `hivemind-core` offers each message of a satellite to
+`handle_agent_message()` first. The plugin takes the four requests, and they do not
+reach the agent bus. So the satellite gets one answer, also when a full OVOS runs on
+the same bus. A request that needs a Wyoming server that is not configured is left to
+the bus.
+
+The requests of one satellite run in order, on a thread of that satellite, and the
+transport does not wait. A message for the agent that the satellite sends after
+`recognizer_loop:b64_audio` can reach the agent before the utterance.
+
+A `hivemind-core` that does not offer messages emits the requests on the agent bus. The
+plugin also listens there, and it then answers a request that an OVOS service answers
+too.
 
 ## Microphone stream
 
@@ -154,6 +169,8 @@ A failed recognition has `"error": "stt_failed"` in its answer:
 `recognizer_loop:speech.recognition.unknown`,
 `recognizer_loop:transcribe.response` or
 `recognizer_loop:b64_transcribe.response`. Audio without words has no `error` field.
+When the agent bus is down, `recognizer_loop:b64_audio` gets
+`recognizer_loop:speech.recognition.unknown` with `"error": "backend_unavailable"`.
 
 A failed synthesis gives `speak:synth.error` for `speak:synth`, and a null `audio`
 field in `speak:b64_audio.response` for `speak:b64_audio`.

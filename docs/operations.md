@@ -106,7 +106,8 @@ register it under the `hivemind.binary.protocol` entry-point group:
 
 The three inbound handlers to implement are `handle_microphone_input`,
 `handle_stt_transcribe_request`, and `handle_stt_handle_request`. TTS is driven by
-subscribing to `speak:synth` / `speak:b64_audio` on the agent bus. This package is
+`handle_agent_message()`, which takes `speak:synth` / `speak:b64_audio` before they reach
+the agent bus. This package is
 a worked example that backs all of them with Wyoming servers.
 
 ---
