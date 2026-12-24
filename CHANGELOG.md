@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.2a1](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/tree/0.2.2a1) (2026-12-24)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/compare/0.2.1a1...0.2.2a1)
+
+**Merged pull requests:**
+
+- fix: leave a request to OVOS when no Wyoming server can answer it [\#27](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/pull/27) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.2.1a1](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/tree/0.2.1a1) (2026-12-24)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/compare/0.2.0a1...0.2.1a1)
