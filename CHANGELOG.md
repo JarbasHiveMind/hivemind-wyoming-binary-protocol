@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.1a1](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/tree/0.2.1a1) (2026-12-24)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/compare/0.2.0a1...0.2.1a1)
+
+**Merged pull requests:**
+
+- fix: answer an audio request of a client only once [\#25](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/pull/25) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+- docs: README, docs index, navigation and agent hints [\#21](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/pull/21) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.2.0a1](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/tree/0.2.0a1) (2026-12-23)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-wyoming-binary-protocol/compare/0.1.6a1...0.2.0a1)
