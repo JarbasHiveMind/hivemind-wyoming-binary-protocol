@@ -26,7 +26,7 @@ def _make_protocol(asr_uri="tcp://asr:10300", tts_uri="tcp://tts:10200"):
     proto.tts_voice = None
     proto.timeout = 60
     proto.lang = None
-    proto._submit = lambda peer, request, reply, wait=False: reply(request())
+    proto._submit = lambda peer, request, reply, wait=False, speech_bytes=0: reply(request())
     proto.refused_streams = set()
     proto.buffers = {}
     proto.hm_protocol = MagicMock()
