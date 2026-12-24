@@ -23,6 +23,7 @@ from hivemind_bus_client.message import (
 from hivemind_plugin_manager.protocols import BinaryDataHandlerProtocol, ClientCallbacks
 from ovos_bus_client.message import Message
 from ovos_bus_client.util import get_message_lang
+from ovos_spec_tools.messages import SpecMessage
 from ovos_utils.log import LOG
 
 from hivemind_wyoming_binary_protocol.client import (
@@ -223,11 +224,14 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
 
         # bus-driven audio flows, same event names as the OVOS plugin. The agent
         # can send them, and a hivemind-core that does not call
-        # handle_agent_message sends the ones of the satellites here
+        # handle_agent_message sends the ones of the satellites here. Without a
+        # server, only OVOS answers a type that OVOS has too
         bus = self.agent_protocol.bus
-        bus.on("recognizer_loop:b64_audio", self.handle_audio_b64)
-        bus.on("recognizer_loop:b64_transcribe", self.handle_transcribe_b64)
-        bus.on("speak:b64_audio", self.handle_speak_b64)
+        if self.asr_uri:
+            bus.on("recognizer_loop:b64_audio", self.handle_audio_b64)
+            bus.on("recognizer_loop:b64_transcribe", self.handle_transcribe_b64)
+        if self.tts_uri:
+            bus.on("speak:b64_audio", self.handle_speak_b64)
         bus.on("speak:synth", self.handle_speak_synth)
         # a satellite doing client-side VAD ends the utterance explicitly
         bus.on("recognizer_loop:record_end", self.handle_record_end)
@@ -474,7 +478,7 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
             self.handle_audio_b64(message)
         elif self.asr_uri and message.msg_type == "recognizer_loop:b64_transcribe":
             self.handle_transcribe_b64(message)
-        elif self.tts_uri and message.msg_type == "speak:b64_audio":
+        elif self.tts_uri and message.msg_type in ("speak:b64_audio", SpecMessage.SPEAK_B64):
             self.handle_speak_b64(message)
         elif self.tts_uri and message.msg_type == "speak:synth":
             self.handle_speak_synth(message)
@@ -558,12 +562,18 @@ class WyomingBinaryProtocol(BinaryDataHandlerProtocol):
         if client is None:
             return
 
+        # the answer has the namespace of the request
+        spec = message.msg_type == SpecMessage.SPEAK_B64
+        answer = SpecMessage.AUDIO_SPEECH.value if spec else "speak:b64_audio.response"
+
         def reply(audio: str | None) -> None:
-            msg = message.reply("speak:b64_audio.response",
-                                {**message.data, "audio": audio})
+            msg = message.reply(answer, {**message.data, "audio": audio})
             if msg.context.get("destination") is None:
                 msg.context["destination"] = "audio"
             client.send(HiveMessage(HiveMessageType.BUS, msg))
+            if spec and audio and message.data.get("listen"):  # OVOS-AUDIO-1 §3.4
+                client.send(HiveMessage(HiveMessageType.BUS,
+                                        msg.forward(SpecMessage.MIC_LISTEN.value)))
 
         self._submit(client.peer, lambda: self.get_b64_tts(message), reply,
                      speech_bytes=len(message.serialize()))

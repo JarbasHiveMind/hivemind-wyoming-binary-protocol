@@ -22,14 +22,16 @@ UNKNOWN = "recognizer_loop:speech.recognition.unknown"
 UTTERANCE = "recognizer_loop:utterance"
 STT_ANSWER = "recognizer_loop:b64_transcribe.response"
 TTS_ANSWER = "speak:b64_audio.response"
+SPEC_ANSWERS = ["ovos.audio.speech", "ovos.mic.listen"]
+SERVERS = {"asr_uri": "tcp://asr:10300", "tts_uri": "tcp://tts:10200"}
 
 
 class Mesh:
-    def __init__(self):
+    def __init__(self, servers):
         self.master = MasterNode.create("M0")
         self.bus = self.master.agent_protocol.bus
         self.plugin = WyomingBinaryProtocol(
-            config={"asr_uri": "tcp://asr:10300", "tts_uri": "tcp://tts:10200"},
+            config=servers,
             hm_protocol=self.master.hm_protocol,
             agent_protocol=self.master.agent_protocol)
         self.master.hm_protocol.binary_data_protocol = self.plugin
@@ -42,13 +44,18 @@ class Mesh:
         self.satellite = SatelliteNode.create("kitchen")
         self.satellite.connect(self.master, allowed_types=[
             "recognizer_loop:b64_transcribe", "recognizer_loop:b64_audio",
-            "speak:b64_audio", "speak:synth"])
+            "speak:b64_audio", "ovos.utterance.speak.b64", "speak:synth"])
 
     def listen(self, *types):
         heard = []
         for msg_type in types:
             self.satellite.internal_bus.on(msg_type, heard.append)
         return heard
+
+    def received(self, *types):
+        """The messages on the wire: the bus of a satellite gives them the other name too."""
+        return [r.payload for r in self.satellite.recorder.snapshot()
+                if r.direction == "in" and r.msg_type == "bus" and r.payload["type"] in types]
 
     def utterances(self):
         return [m.data["utterances"] for m in self.master.agent_protocol.injected
@@ -70,11 +77,11 @@ def wait_for(condition, timeout=20):
 
 
 @pytest.fixture
-def mesh(monkeypatch):
+def mesh(request, monkeypatch):
     monkeypatch.setattr(protocol_module, "wyoming_transcribe", lambda *a, **k: "from wyoming")
     monkeypatch.setattr(protocol_module, "wyoming_synthesize",
                         lambda *a, **k: WyomingAudio(b"\x00\x00", 16000, 2, 1))
-    mesh = Mesh()
+    mesh = Mesh(getattr(request, "param", SERVERS))
     yield mesh
     mesh.satellite.disconnect()
     mesh.satellite.cleanup()
@@ -191,6 +198,48 @@ def test_a_request_without_a_server_is_left_to_the_bus(mesh, missing, taken):
 
     assert [t for t, data in requests.items() if mesh.plugin.handle_agent_message(
         Message(t, data, {"source": client.peer}), client)] == sorted(taken)
+
+
+@pytest.mark.parametrize("mesh", [{}], indirect=True, ids=["no server"])
+def test_only_ovos_answers_without_a_server(mesh):
+    mesh.satellite.send(Message("speak:b64_audio", SPEAK))
+    mesh.satellite.send(Message("recognizer_loop:b64_transcribe", AUDIO))
+    mesh.satellite.send(Message("recognizer_loop:b64_audio", AUDIO))
+    mesh.finish()
+
+    assert [m["data"] for m in mesh.received(TTS_ANSWER, STT_ANSWER, UNKNOWN)] == [
+        {"audio": "from ovos"}, {"transcriptions": [["from ovos", 1.0]]}]
+    assert mesh.utterances() == [["from ovos"]]
+
+
+@pytest.mark.parametrize("mesh", [{}], indirect=True, ids=["no server"])
+def test_a_synth_request_without_a_server_fails(mesh):
+    """No OVOS service answers this type."""
+    mesh.satellite.send(Message("speak:synth", SPEAK))
+    mesh.finish()
+
+    assert len(mesh.received("speak:synth.error")) == 1
+
+
+@pytest.mark.parametrize("listen, answers", [(True, SPEC_ANSWERS), (False, SPEC_ANSWERS[:1])])
+def test_a_request_with_the_specification_name_gets_that_name_back(mesh, listen, answers):
+    mesh.satellite.send(Message("ovos.utterance.speak.b64", {"utterance": "hi", "listen": listen}))
+    mesh.finish()
+
+    received = mesh.received(*SPEC_ANSWERS, TTS_ANSWER)
+    assert [m["type"] for m in received] == answers
+    data = received[0]["data"]
+    assert base64.b64decode(data.pop("audio")).startswith(b"RIFF")
+    assert data == {"utterance": "hi", "listen": listen}
+
+
+def test_a_failed_request_with_the_specification_name_gets_that_name_back(mesh, monkeypatch):
+    monkeypatch.setattr(protocol_module, "wyoming_synthesize", lambda *a, **k: None)
+    mesh.satellite.send(Message("ovos.utterance.speak.b64", {"utterance": "hi", "listen": True}))
+    mesh.finish()
+
+    assert [(m["type"], m["data"]["audio"]) for m in mesh.received(
+        *SPEC_ANSWERS, TTS_ANSWER)] == [("ovos.audio.speech", None)]
 
 
 def test_the_utterance_goes_to_the_bus_of_the_satellite(mesh):

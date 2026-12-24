@@ -26,6 +26,7 @@ the `HiveMindBinaryPayloadType` tag. The speech backend is a pair of
 |---|---|---|
 | `speak:synth` | `handle_speak_synth()` | Synthesize TTS. Send a binary WAV frame to the satellite. |
 | `speak:b64_audio` | `handle_speak_b64()` | Synthesize TTS. Send base64 WAV as a bus message. |
+| `ovos.utterance.speak.b64` | `handle_speak_b64()` | The specification name of `speak:b64_audio`. The answer is `ovos.audio.speech`, then `ovos.mic.listen` when the request has `"listen": true`. |
 | `recognizer_loop:b64_audio` | `handle_audio_b64()` | Transcribe base64 PCM. Emit an utterance on the agent bus. Without a transcript, answer the satellite. |
 | `recognizer_loop:b64_transcribe` | `handle_transcribe_b64()` | Transcribe base64 PCM. Reply with the transcript. |
 
@@ -34,7 +35,9 @@ messages on the agent bus. `hivemind-core` offers each message of a satellite to
 `handle_agent_message()` first. The plugin takes the four requests, and they do not
 reach the agent bus. So the satellite gets one answer, also when a full OVOS runs on
 the same bus. A request that needs a Wyoming server that is not configured is left to
-the bus.
+the bus. Without that server, the plugin does not listen there for a type that OVOS
+answers, so OVOS gives the only answer. `speak:synth` then gets `speak:synth.error`,
+because no OVOS service answers it.
 
 The STT requests of one satellite run in order, on a thread of that satellite. The speech
 requests run in order on a second thread, so what the user says does not wait for the
