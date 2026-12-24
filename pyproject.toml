@@ -28,6 +28,8 @@ test = [
     "pytest-cov",
     # in-process hivemind-core with a satellite, for the end-to-end tests
     "hivescope>=0.8.6a1",
+    # 5.4.22a1 offers the messages of a client to the binary plugin
+    "hivemind-core>=5.4.22a1",
 ]
 
 [project.entry-points."hivemind.binary.protocol"]
