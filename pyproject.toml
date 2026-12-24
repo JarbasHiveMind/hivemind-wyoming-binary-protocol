@@ -16,6 +16,8 @@ dependencies = [
     # 0.12.0a1 added BinaryDataHandlerProtocol.handle_agent_message
     "hivemind-plugin-manager>=0.12.0a1",
     "hivemind-bus-client>=0.4.4",
+    # 0.17.0a1 added the topics SPEAK_B64 and AUDIO_SPEECH
+    "ovos-spec-tools>=0.17.0a1",
     "pybase64>=1.0.0",
 ]
 
