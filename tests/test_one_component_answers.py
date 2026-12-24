@@ -4,6 +4,7 @@ A real hivemind-core runs in process. ``mesh`` also puts a service on the agent
 bus that answers the same requests, as ovos-dinkum-listener and ovos-audio do.
 """
 import base64
+import threading
 import time
 from unittest import mock
 
@@ -56,8 +57,9 @@ class Mesh:
     def finish(self):
         """Wait until the plugin ran every request, so a second answer is not missed."""
         done = []
-        self.plugin._submit(self.satellite.peer, lambda: None, lambda _: done.append(True))
-        wait_for(lambda: done)
+        for size in (0, 1):  # the STT thread and the speech thread
+            self.plugin._submit(self.satellite.peer, lambda: None, done.append, speech_bytes=size)
+        wait_for(lambda: len(done) == 2)
 
 
 def wait_for(condition, timeout=20):
@@ -103,6 +105,68 @@ def test_a_synthesis_request_has_one_answer(mesh):
 
     answer, = heard
     assert base64.b64decode(answer.data["audio"]).startswith(b"RIFF")
+
+
+def test_a_long_answer_loses_no_sentence(mesh, monkeypatch):
+    """Each sentence is one request, and a satellite drops the ones that fail."""
+    go_on = threading.Event()
+
+    def synthesize(*args, **kwargs):
+        assert go_on.wait(20)
+        return WyomingAudio(b"\x00\x00", 16000, 2, 1)
+
+    monkeypatch.setattr(protocol_module, "wyoming_synthesize", synthesize)
+    heard = mesh.listen(TTS_ANSWER)
+    sentences = [f"sentence {i}" for i in range(40)]
+
+    for sentence in sentences:
+        mesh.satellite.send(Message("speak:b64_audio", {"utterance": sentence}))
+    go_on.set()
+    mesh.finish()
+
+    assert [m.data["utterance"] for m in heard] == sentences
+    assert all(m.data["audio"] for m in heard)
+
+
+def test_a_satellite_whose_speech_needs_too_much_memory_is_told(mesh, monkeypatch):
+    started, go_on = threading.Event(), threading.Event()
+
+    def synthesize(*args, **kwargs):
+        started.set()
+        assert go_on.wait(20)
+        return WyomingAudio(b"\x00\x00", 16000, 2, 1)
+
+    monkeypatch.setattr(protocol_module, "wyoming_synthesize", synthesize)
+    monkeypatch.setattr(protocol_module, "MAX_WAITING_SPEECH_BYTES", 10)
+    heard = mesh.listen(TTS_ANSWER)
+
+    mesh.satellite.send(Message("speak:b64_audio", {"utterance": "one"}))
+    assert started.wait(20)
+    # nothing waits yet, so a request over the limit is taken
+    mesh.satellite.send(Message("speak:b64_audio", {"utterance": "two"}))
+    assert heard == []
+    mesh.satellite.send(Message("speak:b64_audio", {"utterance": "three"}))
+
+    assert [m.data for m in heard] == [{"utterance": "three", "audio": None}]
+    go_on.set()
+    wait_for(lambda: len(heard) == 3)
+
+
+def test_what_the_user_says_does_not_wait_for_a_long_answer(mesh, monkeypatch):
+    go_on = threading.Event()
+
+    def synthesize(*args, **kwargs):
+        assert go_on.wait(20)
+        return WyomingAudio(b"\x00\x00", 16000, 2, 1)
+
+    monkeypatch.setattr(protocol_module, "wyoming_synthesize", synthesize)
+    for _ in range(3):
+        mesh.satellite.send(Message("speak:b64_audio", SPEAK))
+    mesh.satellite.send(Message("recognizer_loop:b64_audio", AUDIO))
+    try:
+        wait_for(mesh.utterances)
+    finally:
+        go_on.set()
 
 
 def test_a_synth_request_does_not_reach_the_bus(mesh):

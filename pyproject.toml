@@ -13,7 +13,8 @@ keywords = ["hivemind", "wyoming", "audio", "binary", "protocol", "plugin"]
 dynamic = ["version"]
 dependencies = [
     "wyoming>=1.5.0",
-    "hivemind-plugin-manager>=0.5.0",
+    # 0.12.0a1 added BinaryDataHandlerProtocol.handle_agent_message
+    "hivemind-plugin-manager>=0.12.0a1",
     "hivemind-bus-client>=0.4.4",
     "pybase64>=1.0.0",
 ]

@@ -36,8 +36,9 @@ reach the agent bus. So the satellite gets one answer, also when a full OVOS run
 the same bus. A request that needs a Wyoming server that is not configured is left to
 the bus.
 
-The requests of one satellite run in order, on a thread of that satellite, and the
-transport does not wait. A message for the agent that the satellite sends after
+The STT requests of one satellite run in order, on a thread of that satellite. The speech
+requests run in order on a second thread, so what the user says does not wait for the
+synthesis of a long answer. The transport does not wait. A message for the agent that the satellite sends after
 `recognizer_loop:b64_audio` can reach the agent before the utterance.
 
 A `hivemind-core` that does not offer messages emits the requests on the agent bus. The
@@ -143,20 +144,22 @@ open AsyncClient.from_uri(tts_uri)
 
 The concatenated PCM is wrapped in a WAV (RIFF) container before it is returned
 to the satellite, so the satellite receives the same audio shape the OVOS-backed
-sibling sends. Both exchanges run in short-lived connections, on one thread
-for each satellite, so a slow server does not hold the other satellites.
+sibling sends. Both exchanges run in short-lived connections, on two threads
+for each satellite (STT and speech), so a slow server does not hold the other satellites.
 
 There is one exception. When a satellite sends an utterance for the agent as one
 binary payload (`STT_AUDIO_HANDLE`), the transport waits until the utterance is on
 the agent bus. Messages from one satellite must reach the bus in the order received
 (HIVEMIND-BRIDGE-1 §6), so a stop cannot overtake the speech before it. The other
-satellites wait during this time. The wait includes the earlier requests of that
+satellites wait during this time. The wait includes the earlier STT requests of that
 satellite, at most eight, and each one can take `timeout` seconds. Set a short
 `timeout` when one server has many satellites. Speech in a microphone stream does not have this guarantee.
 
 An `Error` event, a connection failure, a request longer than `timeout` or a missing
-Transcript gives a logged error. At most eight requests of one satellite wait. The
-next one fails at once.
+Transcript gives a logged error. At most eight STT requests of one satellite wait. The
+next one fails at once. Speech requests have no limit on their number, because a long
+answer is one request for each sentence and a satellite drops a sentence that fails. The
+speech requests of one satellite that wait can use 16 MiB, and the next one fails at once.
 
 ## What the satellite receives
 
