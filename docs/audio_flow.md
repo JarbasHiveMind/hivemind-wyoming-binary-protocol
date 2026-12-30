@@ -32,7 +32,7 @@ the `HiveMindBinaryPayloadType` tag. The speech backend is a pair of
 
 The OVOS services `ovos-dinkum-listener` and `ovos-audio` listen for some of these
 messages on the agent bus. `hivemind-core` offers each message of a satellite to
-`handle_agent_message()` first. The plugin takes the four requests, and they do not
+`handle_agent_message()` first. The plugin takes these requests, and they do not
 reach the agent bus. So the satellite gets one answer, also when a full OVOS runs on
 the same bus. A request that needs a Wyoming server that is not configured is left to
 the bus. Without that server, the plugin does not listen there for a type that OVOS
@@ -188,8 +188,8 @@ A failed recognition has `"error": "stt_failed"` in its answer:
 `recognizer_loop:speech.recognition.unknown`,
 `recognizer_loop:transcribe.response` or
 `recognizer_loop:b64_transcribe.response`. Audio without words has no `error` field.
-The cause is the audio or the ASR server: not configured, not available, or too slow. The log of
-hivemind-core shows which one.
+The cause is the audio or the ASR server: not available, too slow or, for a binary frame, not
+configured. The log of hivemind-core shows which one.
 When the agent bus is down, `recognizer_loop:b64_audio` gets
 `recognizer_loop:speech.recognition.unknown` with `"error": "backend_unavailable"`.
 
