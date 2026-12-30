@@ -71,14 +71,14 @@ until six seconds of silence.
 
 ## Live round-trip test
 
-The default test run leaves out `tests/e2e`. Name the folder to run it against two Wyoming
-servers, for example those of the compose stack:
+The default test run leaves out `tests/e2e/test_live_roundtrip.py`. Name the file to run it against
+two Wyoming servers, for example those of the compose stack:
 
 ```bash
 docker compose up -d
 WYOMING_ASR_URI=tcp://127.0.0.1:10300 \
 WYOMING_TTS_URI=tcp://127.0.0.1:10200 \
-    pytest tests/e2e -v
+    .venv/bin/python -m pytest tests/e2e/test_live_roundtrip.py -v -rs
 ```
 
 The tests synthesize a phrase, give the audio to the speech-to-text server, and check the

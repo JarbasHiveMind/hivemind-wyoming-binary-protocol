@@ -73,8 +73,8 @@ the request then carries the language of the reply.
 
 ## Format
 
-The stream format is mono signed 16-bit PCM at 16 kHz. A binary payload states
-its own sample rate and width. Another format is rejected rather than misread.
+The stream format is mono signed 16-bit PCM at 16 kHz. A WAV file is converted to it.
+A binary payload of bare samples in another format is rejected. See [Audio format](audio_flow.md#audio-format).
 
 ---
 [← Audio flow](audio_flow.md) · [Home](index.md) · [Operations →](operations.md)
