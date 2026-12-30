@@ -69,11 +69,26 @@ def answers(satellite):
 
 @pytest.mark.parametrize("rate, channels", [(16000, 1), (48000, 2)])
 def test_a_wav_file_in_a_b64_request_is_transcribed(mesh, rate, channels):
-    _, first, second = mesh
+    master, first, second = mesh
     first.send(b64_message("recognizer_loop:b64_transcribe", wav(rate, channels)))
     wait_for(lambda: answers(first))
     assert answers(first) == [("recognizer_loop:b64_transcribe.response", TRANSCRIPTIONS)]
     assert answers(second) == []
+    # the plugin took the request, so no service on the agent bus answers it too
+    assert master.agent_protocol.last_injected("recognizer_loop:b64_transcribe") is None
+
+
+@pytest.mark.parametrize("rate, channels", [(16000, 1), (48000, 2)])
+def test_a_wav_file_in_a_b64_message_for_the_agent_is_one_utterance(mesh, rate, channels):
+    master, first, second = mesh
+    first.send(b64_message("recognizer_loop:b64_audio", wav(rate, channels)))
+    wait_for(lambda: master.agent_protocol.last_injected("recognizer_loop:utterance"))
+    master.agent_protocol.assert_injected("recognizer_loop:utterance", count=1)
+    utterance = master.agent_protocol.last_injected("recognizer_loop:utterance")
+    assert utterance.data["utterances"] == [TRANSCRIPT]
+    assert utterance.context["source"] == first.peer
+    assert master.agent_protocol.last_injected("recognizer_loop:b64_audio") is None
+    assert answers(first) == answers(second) == []
 
 
 @pytest.mark.parametrize("rate, channels", [(16000, 1), (48000, 2)])
