@@ -110,6 +110,7 @@ def node(server):
     protocol.client = make_client()
     protocol.hm_protocol = MagicMock()
     protocol.hm_protocol.agent_protocol.bus = bus
+    protocol.hm_protocol.get_bus.return_value = bus
     protocol.hm_protocol.clients = {protocol.client.peer: protocol.client}
     protocol.bus_messages = []
     bus.on("message", lambda m: protocol.bus_messages.append(Message.deserialize(m)))
